@@ -60,11 +60,12 @@ Two further suites need a real browser, so they are not in `npm test`/
 directly). They `require('playwright')` — run `npm install` first — and look
 for a browser in this order: `WX_BROWSER_BIN`, a local Chrome/Edge at the
 usual Windows install paths, then Playwright's own bundled Chromium (install
-it once with `npx playwright install chromium`; never run that automatically,
-it downloads a browser). These are laptop-only in practice: a cloud session
-typically cannot reach the weather/tile providers the app itself would hit,
-nor Playwright's browser-download host, unless that domain is explicitly
-allowed for the session.
+it once with `npx playwright install chromium`; on the metered laptop never run
+that automatically, it downloads a browser). They run on the laptop against the
+local Chrome, and in cloud sessions using the **WX-Scope** environment. That
+environment's setup script preinstalls Playwright's Chromium and its allowlist
+includes the browser download host. The default Trusted environment has
+neither. GitHub Actions does not run these suites.
 
 | File | Covers |
 | --- | --- |

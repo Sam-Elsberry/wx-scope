@@ -52,11 +52,12 @@ Browser suites (`tests/ux-browser.test.js`, `tests/accounting-browser.test.js`)
 need `serve.py` running and are not in `npm test`/`verify.ps1`. Run
 `python serve.py 8781`, then `npm run test:browser`. They need `playwright`
 installed (`npm install`) and either a local Chrome/Edge, `WX_BROWSER_BIN`, or
-Playwright's own downloaded Chromium (`npx playwright install chromium`);
-laptop only — a cloud session generally can't reach weather/tile providers or
-Playwright's browser-download host unless that domain is explicitly allowed.
-None of the suites contacts upstream providers; don't add live traffic
-without the owner's OK.
+Playwright's own downloaded Chromium (`npx playwright install chromium`). They
+run on the laptop (local Chrome) and in **WX-Scope** cloud sessions, where the
+environment's setup script preinstalls Chromium. GitHub Actions runs `npm test`
+on Ubuntu for every PR, but not the browser suites.
+
+All test suites stay offline. Never make a test depend on a live provider.
 
 ## Where to read (read only what the task touches)
 
@@ -73,30 +74,37 @@ without the owner's OK.
 `js/radar.js` (133 KB) and `js/core.js` (92 KB) are large: grep for the function
 you need rather than reading them whole.
 
-## Cloud vs laptop: which issues this session may take
+## Which issues a session may take
 
-Check where you are running first: cloud sessions have `CLAUDE_CODE_REMOTE=true`
-(`echo $CLAUDE_CODE_REMOTE`); on the owner's Windows laptop it is unset.
+Any open issue can be worked in a cloud session or on the laptop, except:
 
-| Label | Cloud session | Laptop session |
-|---|---|---|
-| `cloud-ok` | Work it. | Work it. |
-| `needs-laptop` | **Don't start it.** Tell the owner it needs the laptop and why (the reason is in the label description and the issue body). | Work it. |
-| `needs-decision` | Don't start either place. Summarise the options and ask the owner. | Same. |
-| No `cloud-ok`/`needs-laptop` label | Classify it first with the rule below, add the label (`gh issue edit N --add-label ...`), and say which you chose. | Same. |
+- **`needs-decision`**: don't start. Summarise the options and ask the owner.
+- **`manual-check`**: part of it needs the owner in person. That means
+  Windows-only files (`run.cmd`, `.ps1`), a screen reader, real users, or the
+  owner's own sign-off by eye. Do any code part, then leave the manual part in
+  the PR or issue as an explicit checklist for the owner. Never report it as
+  verified.
 
-**Rule:** `needs-laptop` if the work needs any of these. Otherwise `cloud-ok`.
-- live provider traffic (weather APIs, tiles, Overpass, Nominatim, census.gov and similar), which the cloud network blocks;
-- measuring real byte sizes;
-- judging how something looks;
-- a real browser, screen reader or `file://` check;
-- running Windows-only files (`run.cmd`, `.ps1`).
+If you find partway through that an issue needs the owner in person, finish
+what you can, push the branch, comment what's left, and add `manual-check`.
 
-If a `cloud-ok` issue turns out to need the laptop partway through, stop.
-Commit and push what is done on the branch, comment on the issue with what is
-left and why, and swap the label to `needs-laptop`. Doing only the code-only
-part of a `needs-laptop` issue in the cloud is fine when the owner explicitly
-asks for it.
+**Visual changes:** capture Playwright screenshots of before/after (serve with
+`serve.py`) and put them in the PR description, so the owner can judge them.
+
+## Live network requests (weather, tiles, feeds)
+
+- **Cloud, WX-Scope environment.** It can reach the app's providers
+  (`api.weather.gov`, IEM `mesonet.agron.iastate.edu`, `*.rainviewer.com`, NASA
+  GIBS, `tiles.openfreemap.org`, the three Overpass mirrors) and
+  `www2.census.gov`. Cloud traffic doesn't touch the owner's data cap. Other
+  environments (Default/Trusted) block these hosts. If the proxy refuses a
+  request, say so; don't conclude the provider is down.
+- **Laptop** (`CLAUDE_CODE_REMOTE` unset). The owner is on a metered
+  connection. **Ask before any live provider request.**
+- **Everywhere.** Keep probes small and occasional; these are free public
+  services. Overpass is shared community infrastructure, and RainViewer's free
+  tier is personal-use only. **Never contact Nominatim directly** (its usage
+  policy forbids it; see `docs/handoff/06-data-sources.md`).
 
 ## Issue workflow (GitHub)
 
@@ -109,8 +117,8 @@ asks for it.
   shell files changed, and docs are updated per §11.
 - **New bugs or ideas go in `gh issue create`** with labels (`bug` + `P1`/`P2`/`P3`,
   or `enhancement`, `data-cost`, `dependencies`, `tooling`, `needs-decision`,
-  `manual-check`, `roadmap`), plus `cloud-ok` or `needs-laptop`. Never start a
-  new markdown tracker.
+  `manual-check`, `roadmap`). Add `manual-check` whenever part of the work
+  needs the owner in person. Never start a new markdown tracker.
 - In PowerShell 5.1, don't pass text containing double quotes as a `gh`
   argument; it gets split. Use `--body-file`, or `gh api ... --input file.json`.
 - Commit, push or open PRs only when the owner asks.
