@@ -107,6 +107,7 @@ function main() {
     ['ui-boot.test.js', 'UI boot-order regression test failed'],
     ['ui-service-worker.test.js', 'UI/service-worker lifecycle regression test failed'],
     ['ui-accessibility-layout.test.js', 'UI accessibility/layout regression test failed'],
+    ['css-contrast.test.js', 'CSS token contrast regression test failed'],
     ['tile-accounting.test.js', 'Tile-accounting regression test failed'],
     ['p2-core.test.js', 'P2 core regression test failed'],
     ['p3-data-alerts.test.js', 'P3 data/alerts regression test failed'],

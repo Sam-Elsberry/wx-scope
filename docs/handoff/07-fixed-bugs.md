@@ -118,3 +118,5 @@ tightly around the invariants above.
 | Radar/GOES failures printed raw HTTP errors inline | Diagnostics now sit behind the existing Details disclosures (J09) |
 | None of the 2026-09 fixes reached users with a saved offline copy | Shell files changed but `SHELL_BUILD` stayed 36 (J10) |
 
+| Expired alerts and forecast periods were too faint to read | They were dimmed with element-level `opacity`, which dims the text as well as the chrome; the alert name landed on 2.23:1. De-emphasis is a measured colour token now, guarded by `tests/css-contrast.test.js` (K02) |
+| The README quoted a first conditions read at ~7.5 KB and GIBS at "three probes per load, two per poll" | Both predate the code: the app budgets ~10 KB (up to ~12.5 KB after the metadata TTL) and walks back up to seven times after the stated-time probe (K10) |

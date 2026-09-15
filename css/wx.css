@@ -55,6 +55,15 @@
      leaves three visibly distinct steps (16.4 / 8.4 / 5.5). */
   --text-3:#838ca0;
 
+  /* Expired alerts and forecast periods stay readable. They used to be dimmed
+     with element-level `opacity`, which dims the text along with the border and
+     the background: the alert name landed on 2.23:1 and the counties on 2.91:1,
+     both far under AA. De-emphasis is a colour step now, measured like the rest:
+     4.88:1 on --surface, 4.67:1 on --surface-2. The dimming that remains is
+     decorative only (border, background). tests/css-contrast.test.js holds the
+     line. */
+  --text-expired:#7a8396;
+
   /* ---------- accent ----------
      One cool accent, for interactive state and for the app's own voice.
      Deliberately far from every severity colour. */
@@ -704,9 +713,13 @@ body.picking .leaflet-container{cursor:crosshair;}
 
 /* An alert that has run out is history. It stops counting, stops holding the
    banner, stops being drawn on the map, and says so here. */
-.alert.expired{opacity:.5;border-left-color:var(--line) !important;background:var(--surface-2) !important;}
-.alert.expired .alert-name{color:var(--text-3) !important;font-weight:500;}
-.alert.expired .alert-left{color:var(--text-3);}
+.alert.expired{border-left-color:var(--line) !important;background:var(--surface-2) !important;}
+.alert.expired .alert-name{color:var(--text-expired) !important;font-weight:500;}
+.alert.expired .alert-left,
+.alert.expired .alert-where,
+.alert.expired .alert-desc,
+.alert.expired .alert-detail,
+.alert.expired .alert-meta{color:var(--text-expired);}
 .badge.gone{display:none;background:var(--raised);color:var(--text-3);}
 .alert.expired .badge.gone{display:inline-block;}
 .alert.expired .badge:not(.gone){display:none;}
@@ -1086,7 +1099,19 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .hourly-detail h3{margin-top:0;}
 .fc-what{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45;}
 .fc-what,.fc-name{overflow-wrap:anywhere;}
-.forecast .expired{opacity:.7;}
+/* Same rule as the expired alert card: the text keeps a measured colour, only
+   the border and the background are allowed to fade. */
+.forecast .expired .fc-when,
+.forecast .expired .fc-temp,
+.forecast .expired .fc-what{color:var(--text-expired);}
+.hourly-cell.expired{background:var(--surface);border-color:var(--line-soft);}
+.hourly-cell.expired:hover,
+.hourly-cell.expired[aria-expanded=true]{background:var(--surface-2);}
+.hourly-cell.expired .hourly-date,
+.hourly-cell.expired .hourly-deg,
+.hourly-cell.expired .hourly-pop,
+.hourly-expired{color:var(--text-expired);}
+.hourly-expired{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;}
 #forecastStatus,#hourlyStatus,#condStatus,#alertRequestStatus{line-height:1.5;}
 #forecastStatus:empty,#hourlyStatus:empty,#condStatus:empty,#alertRequestStatus:empty{display:none;}
 .dialog{min-width:0;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px;}
