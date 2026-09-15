@@ -23,8 +23,8 @@ how to change the app without breaking it.
 - Serve with `python serve.py 8777`, never `python -m http.server`.
 - **Any edit to `index.html`, `css/`, `js/` or the shell file list** needs a
   `SHELL_BUILD` bump in `sw.js` and the matching `EXPECTED_SHELL_BUILD` in
-  `selftest.html` (a test enforces they agree). Without it the service worker serves stale code and the edit "does
-  nothing".
+  `selftest.html` (a test enforces they agree). Without it the service worker
+  serves stale code and the edit "does nothing".
 - Pollers don't tick in the embedded preview pane (`document.hidden`). Use the
   `WX.Poller(fn, { isHidden: () => false })` seam and wait on conditions, not
   tick counts.
@@ -105,7 +105,7 @@ asks for it.
 - **Branch per issue:** `git switch -c <N>-short-slug` from an up-to-date `main`.
 - **Commit** with a message that references the issue. The final commit or the PR
   body says `Fixes #<N>` so merging closes it.
-- **Before calling it done:** `verify.ps1` passes, `SHELL_BUILD` is bumped if
+- **Before calling it done:** `npm test` passes, `SHELL_BUILD` is bumped if
   shell files changed, and docs are updated per §11.
 - **New bugs or ideas go in `gh issue create`** with labels (`bug` + `P1`/`P2`/`P3`,
   or `enhancement`, `data-cost`, `dependencies`, `tooling`, `needs-decision`,

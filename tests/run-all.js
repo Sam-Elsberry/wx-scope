@@ -84,6 +84,8 @@ function resolvePython(requested, requestedArgs) {
 
 function main() {
   const { python, pythonArgs } = parseArgs(process.argv.slice(2));
+  // Resolve Python before the long Node run so a missing interpreter fails fast.
+  const pythonRuntime = resolvePython(python, pythonArgs);
 
   const jsDir = path.join(root, 'js');
   const scripts = fs.readdirSync(jsDir).filter(f => f.endsWith('.js')).sort()
@@ -126,9 +128,8 @@ function main() {
 
   // verify-python-runtime.test.ps1 tests PowerShell code; it stays in
   // verify.ps1 only (Windows-only, no PowerShell on the cloud VM).
-  console.log('SKIP verify-python-runtime.test.ps1 (PowerShell-only; run via tests/verify.ps1 on Windows)');
+  console.log('SKIP verify-python-runtime.test.ps1 in run-all.js (PowerShell-only; tests/verify.ps1 runs it on Windows)');
 
-  const pythonRuntime = resolvePython(python, pythonArgs);
   const hardeningTest = path.join(__dirname, 'server-hardening.test.py');
   const pyResult = spawnSync(pythonRuntime.exe, [...pythonRuntime.args, hardeningTest],
     { stdio: 'inherit', cwd: root });
