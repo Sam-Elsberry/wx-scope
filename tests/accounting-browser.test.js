@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 let playwright;
 try { playwright = require('playwright'); }
-catch (_) { playwright = require(path.join(process.env.USERPROFILE || '', '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')); }
+catch (_) { throw new Error('playwright is not installed; run npm install'); }
 const base = process.env.WX_UX_BASE_URL || 'http://localhost:8781';
 const output = path.resolve(__dirname, '../.work-backlog/accounting-browser');
 const candidates = [process.env.WX_BROWSER_BIN, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'];
@@ -28,7 +28,15 @@ async function sameUsage(a, b) {
 }
 (async () => {
   fs.mkdirSync(output, { recursive: true });
-  const browser = await playwright.chromium.launch({ executablePath, headless: true });
+  let browser;
+  try {
+    browser = await playwright.chromium.launch({ executablePath, headless: true });
+  } catch (error) {
+    console.error('Could not launch a browser for the accounting suite. If this is Playwright\'s own bundled ' +
+      'Chromium (no WX_BROWSER_BIN and no local Chrome/Edge found), install it with: ' +
+      'npx playwright install chromium');
+    throw error;
+  }
   const context = await browser.newContext({ serviceWorkers: 'allow' });
   const errors = [];
   try {

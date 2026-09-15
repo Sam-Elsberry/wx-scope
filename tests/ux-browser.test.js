@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 let playwright;
 try { playwright = require('playwright'); }
-catch (_) { playwright = require(path.join(process.env.USERPROFILE || '', '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')); }
+catch (_) { throw new Error('playwright is not installed; run npm install'); }
 const base = process.env.WX_UX_BASE_URL || 'http://localhost:8781';
 const output = path.resolve(__dirname, '../.work-backlog/ux-browser');
 fs.mkdirSync(output, { recursive: true });
@@ -102,8 +102,19 @@ async function locationViaUI(page, lat, lon) {
   await page.locator('#locSetBtn').click();
 }
 
+async function launchBrowser() {
+  try {
+    return await playwright.chromium.launch({ executablePath, headless: true, args: ['--disable-gpu'] });
+  } catch (error) {
+    console.error('Could not launch a browser for the UX suite. If this is Playwright\'s own bundled ' +
+      'Chromium (no WX_BROWSER_BIN and no local Chrome/Edge found), install it with: ' +
+      'npx playwright install chromium');
+    throw error;
+  }
+}
+
 async function run() {
-  const browser = await playwright.chromium.launch({ executablePath, headless: true, args: ['--disable-gpu'] });
+  const browser = await launchBrowser();
   try {
     await step('Q01 first-run methods, invalid input, local map onboarding', async () => {
       const h = await fixture(browser);
