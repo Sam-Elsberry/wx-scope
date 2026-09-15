@@ -371,6 +371,38 @@ expensive source in the app. The basemap was also the only source with no
 `WX.data.capHit` check anywhere, so it kept downloading after the cap was hit
 while every other module had stopped.
 
+**This rule was applied to the basemap alone for a year, and that was a bug**
+(#30). `radar.js` and `goes.js` never got the pre-move hold or the priced offer,
+so one zoom-out level kept spending on the gesture: measured in #15 at a
+1366×768 window over Oklahoma City, **449 KB of radar and 625 KB of satellite at
+z7**, with nothing shown first. The DATA panel's "move this map" row did carry a
+ceiling, but a row inside a collapsed panel is read after the money is gone,
+which is the exact failure this invariant exists to forbid. `js/viewspend.js`
+now applies it to the raster weather layers, with three things worth keeping:
+
+- **The price the user answers is the combined one.** Neither radar nor GOES can
+  see the other's quote, so the arbitration lives outside both. Each registers a
+  label, a quote and the layers that would spend; neither learns how the hold
+  works.
+- **A Leaflet raster layer is held, not destroyed.** The basemap has to be torn
+  down because MapLibre requests tiles *during* the move. Leaflet layers with
+  `updateWhenIdle` request at the end of it, and D11 in
+  `tests/radar-lifecycle.test.js` pins that a view change must not hide the
+  verified current frame — so the gate suppresses `GridLayer._update` instead.
+  It must suppress `_pruneTiles` with it: a prune retains only neighbours of
+  tiles at the current tile zoom, and a suppressed update leaves none, so an
+  allowed prune drops every retained tile and blanks the layer.
+- **Retention is not a promise of a picture.** One zoom-out level leaves the old
+  tiles covering a quarter of the window; four levels leave a speck. The gate
+  copy therefore says only that nothing has been loaded for the new view. Saying
+  the old imagery "stays visible" would be a claim the app cannot keep, and a
+  stale-imagery lie of the same class this section already forbids.
+
+The threshold is a spending preference and is parsed under §5.7a: one of the
+offered steps or `0` for "never ask", anything else discarded for the default.
+The quote compares the **average** against it, not the ceiling — a gate that
+fires on worst cases that rarely happen is a gate the user turns off.
+
 The cost is a cliff, not a slope, and the adapter has a non-obvious camera
 contract: leaflet-maplibre-gl renders its 512px world at **Leaflet zoom - 1**.
 Leaflet z4 therefore fetches source z3, z8 fetches source z7, and source-z8

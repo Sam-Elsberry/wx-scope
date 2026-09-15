@@ -46,6 +46,7 @@ The focused harnesses are the ones to extend rather than duplicate:
 | `tests/radar-lifecycle.test.js` | Opening/location/site/view ownership and visible tile success/error admission for composite and site products. |
 | `tests/goes-overlay.test.js` | Independent GOES opt-in/pane ownership, recurring/source-clock age and tile-cycle health, retained-date failure status, automatic satellite-policy rollback, settled-view pricing, and immediate pending-layer cancellation. |
 | `tests/ui-accessibility-layout.test.js` | Named help/Layers dialogs, connected lower-corner control, explicit accessible basemap fallback/state, satellite-neutral names, and the 320×256 reflow contract. |
+| `tests/view-spend.test.js` | The pan/zoom spend gate: strict threshold parsing, the pre-move hold (including the suppressed prune), the combined quote with the loop refill, the cap refusal, and the cap-share tightening. |
 | `tests/css-contrast.test.js` | Measures the `css/wx.css` colour tokens against the backgrounds they are actually used on and fails under 4.5:1, and refuses `opacity` on any `.expired` rule — whole-element dimming is what pushed expired alerts to 2.23:1 (K02). |
 | `tests/ui-service-worker.test.js` | Offline-control cap reconciliation, durable reservation/rejoin behavior and controllerchange ownership. |
 | `tests/sw-install.test.js` | Atomic scoped/build publication, generation-safe cleanup, ready-before-reserve, fallback and protocol behavior. |

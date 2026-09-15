@@ -1070,6 +1070,20 @@ window.WX = window.WX || {};
     return m && m.n && Number.isFinite(m.avg) && m.avg > 0 ? Math.round(m.avg) : null;
   };
 
+  /* The *average* weight for a source, i.e. the meter's figure rather than a
+     pre-flight ceiling (§5.7). The view-spend gate compares against this one on
+     purpose: a threshold measured against worst cases would hold back views that
+     will not actually cost that much, and a gate that cries wolf gets turned
+     off. The ceiling still owns every number the user is shown as "up to".
+     A real measurement is an average too, so here it may move the figure in
+     either direction — unlike `ceilingFor`, which may only ever be raised. */
+  WX.tileMeanBytes = function (sourceKey) {
+    const real = WX.measuredTileBytes(sourceKey);
+    if (real) return real;
+    const src = SOURCES.find(s => s.key === sourceKey);
+    return src && Number.isFinite(src.tile) ? src.tile : OTHER.tile;
+  };
+
   /* The probe is a second request for a tile the browser already fetched as an
      <img>, and the two are not guaranteed to share a cache entry — which is
      precisely why measurement is opt-in. Leaving that possible transfer out of

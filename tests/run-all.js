@@ -116,6 +116,7 @@ function main() {
     ['conditions-metadata.test.js', 'Conditions metadata/clock/remap regression test failed'],
     ['accounting-occurrence.test.js', 'Request-occurrence accounting regression test failed'],
     ['mapview-safety.test.js', 'Map-view cap/schema regression test failed'],
+    ['view-spend.test.js', 'View-spend gate regression test failed'],
     ['radar-freshness.test.js', 'Radar freshness/transport regression test failed'],
     ['radar-p3.test.js', 'P3 radar regression test failed'],
     ['radar-core-regressions.test.js', 'Radar/core ownership regression test failed'],

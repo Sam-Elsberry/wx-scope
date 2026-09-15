@@ -17,6 +17,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 | `usage` | Read-only migration base for pre-ledger installs. Do not resume whole-record writes. |
 | `usageEpochV2`, `usageBase.<epoch>`, `usageLedger.*` | Current reset generation, immutable compacted base, and additive per-document usage records (§5.8). |
 | `dataCapState` | Versioned shared `{v, mb, scope}` cap state. `dataCap`/`dataCapScope` remain migration inputs only. |
+| `viewSpendLimitKB` | The KB above which a pan/zoom asks before spending on radar/GOES (§5.10). One of the offered steps, or `0` for "never ask" — a deliberate choice, not an unset value. Anything else is discarded for the 384 default (§5.7a). |
 | `tileBytesV2`, `measureTiles` | Measured per-tile sizes, and whether to measure. v1 records used a different divisor and are discarded on read. |
 | `geocodeCache`, `geocoderEndpoint` | Last 60 validated forward/reverse results; explicit compliant Nominatim proxy endpoint (never the public origin or `/`). |
 | `offlineShellReservationV1` | Durable protocol-2 shell install operation/version/reservation timestamp used to rejoin or reconcile after reload. |

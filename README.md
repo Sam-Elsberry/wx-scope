@@ -407,7 +407,7 @@ rendered images and reporting a number nobody could stand behind.
 | Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
-| Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. |
+| Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Direct browser responses currently lack a readable source clock, so the app refuses imagery rather than trust the device clock. |
 | Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
 | Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The Leaflet/MapLibre adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
@@ -596,6 +596,23 @@ places:
    about views it would otherwise wave through. If you would rather not have it
    at all, one switch turns the basemap off and radar, warnings, town names and
    your location marker carry on without it.
+1. **And so is the weather imagery.** For a while the basemap was the only layer
+   that asked. Radar and GOES kept buying the new view on the gesture itself:
+   measured over Oklahoma City in a 1366×768 window, one zoom-out level at z7
+   spent about 449 KB of radar tiles and 625 KB of satellite tiles with nothing
+   shown first. They go through the same gate now. Move the map and whatever
+   imagery is showing is held where it is; a close-in view is released
+   immediately, and anything above the threshold waits behind an on-map button
+   naming the combined price for every layer that would spend.
+
+   The quote includes the part that is easy to miss. Zooming out does not refill
+   the radar loop — the *next* press of Play does, re-fetching every frame at
+   the new zoom, which measured 2–3× the still frame. So the notice says what
+   the loop will cost as well, rather than quoting only the picture in front of
+   you. The threshold lives in the DATA panel as **ask above**, defaults to
+   384 KB so ordinary panning is never interrupted, offers "never ask" if you
+   are not metered, and — like the basemap — never lets a gesture spend more
+   than a tenth of what is left under a cap.
 2. **Prices on everything, before you pay them.** The Layers menu quotes
    GOES before its switch is enabled; the DATA panel keeps separate radar and
    GOES rows plus the combined cost of moving the active map layers, filling

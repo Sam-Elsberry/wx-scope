@@ -888,6 +888,11 @@
     WX.mapview.initUI();
     WX.radar.initUI();
     if (WX.goes && WX.goes.initUI) WX.goes.initUI();
+    // Last of the map modules on purpose: radar and GOES register their paid
+    // layers during their own initUI(), and the gate's `map:viewchange`
+    // listener has to run after radar's own teardown so it sees the layers
+    // that actually survive the gesture.
+    if (WX.viewspend && WX.viewspend.initUI) WX.viewspend.initUI();
     initLayersMenu();
     WX.initCore();
 
