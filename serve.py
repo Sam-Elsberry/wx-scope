@@ -63,11 +63,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if not path.is_file():
                 return None
-            digest = hashlib.sha256()
-            with path.open("rb") as source:
-                for chunk in iter(lambda: source.read(128 * 1024), b""):
-                    digest.update(chunk)
-            return '"sha256-%s"' % digest.hexdigest()
+            stat = path.stat()
+            return '"sha256-%x-%x"' % (int(stat.st_mtime), stat.st_size)
         except OSError:
             return None
 
