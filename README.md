@@ -404,7 +404,7 @@ rendered images and reporting a number nobody could stand behind.
 | What | Where | Notes |
 | --- | --- | --- |
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
-| Conditions | `api.weather.gov` points → stations → observations | ~7.5 KB the first time or after the 7-day metadata TTL, ~2.5 KB after. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
+| Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. |
@@ -441,8 +441,9 @@ repeat caching.
 NASA GIBS imposes no key or registration and asks for acknowledgement, which the
 map attribution and the sidebar footer both carry. The underlying GOES ABI
 imagery is NOAA's and is public domain. GIBS does ask clients not to hammer it:
-this app makes at most three small HEAD probes per load and two per poll, draws
-tiles only for the current view, and never polls in a background tab.
+this app makes typically 2 and at most 8 small HEAD probes per load or poll (the
+stated-time probe plus up to seven walk-back steps), draws tiles only for the
+current view, and never polls in a background tab.
 
 NWS also documents an application-identifying User-Agent requirement, but web
 pages cannot set that forbidden header. Direct browser access preserves the
