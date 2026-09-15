@@ -797,9 +797,20 @@ body.picking .leaflet-container{cursor:crosshair;}
   filter:saturate(.6);
 }
 
+/* Two notices can be up at once — the street map paused for one reason, the
+   weather layers for another — so they stack rather than sharing one anchor.
+   The stack owns the position; each notice is an ordinary flow child of it. */
+.map-surface-stack{
+  position:absolute;left:50%;z-index:590;transform:translateX(-50%);
+  /* Clears .layer-status-strip, which owns the 14px band above it. A refusal
+     that lands on top of the radar/satellite captions hides the very state it
+     is explaining, and the strip is the taller of the two. */
+  top:58px;
+  width:min(680px,calc(100% - 150px));
+  display:flex;flex-direction:column;gap:8px;pointer-events:none;
+}
 .map-surface-notice{
-  position:absolute;top:14px;left:50%;z-index:590;transform:translateX(-50%);
-  width:min(680px,calc(100% - 150px));padding:9px 11px;
+  padding:9px 11px;
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;
   background:rgba(15,19,27,.94);border:1px solid var(--accent-line);border-radius:var(--r-ctl);
   box-shadow:var(--shadow-sm);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
@@ -1019,8 +1030,10 @@ body.motion .leaflet-container{cursor:cell;}
      contents paint over the timeline in very short portrait windows. The body
      scroll container makes the extra height reachable. */
   .stage{min-height:340px;}
+  .map-surface-stack{
+    top:48px;left:14px;transform:none;width:min(560px,calc(100% - 96px));
+  }
   .map-surface-notice{
-    top:12px;left:14px;transform:none;width:min(560px,calc(100% - 96px));
     grid-template-columns:minmax(0,1fr);gap:5px;
   }
   .map-surface-notice > b{white-space:normal;}

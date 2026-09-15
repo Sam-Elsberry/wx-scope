@@ -39,9 +39,41 @@ if (!basemapGate || !basemapGateLoad ||
     !/<p\b[^>]*id="basemapAnnounce"[^>]*role="status"[^>]*aria-live="polite"/i.test(html)) {
   throw new Error('wide-view basemap refusal lacks its named on-map action/state');
 }
+// The notices moved into a shared stack when the weather layers gained a gate
+// of their own (#16): two can be up at once for different reasons. The guard is
+// the same one — a refusal has to be placed over the map, not left in flow —
+// so it now checks the stack owns the position and both notices sit inside it.
 if (!/#map\.basemap-paused\s*\{[^}]*background-image:/s.test(css) ||
-    !/\.map-surface-notice\s*\{[^}]*position:absolute/s.test(css)) {
+    !/\.map-surface-stack\s*\{[^}]*position:absolute/s.test(css)) {
   throw new Error('refused basemap view can regress to an unexplained black surface');
+}
+const surfaceStack = html.match(/<div class="map-surface-stack">[\s\S]*?\n    <\/div>/);
+if (!surfaceStack ||
+    !/id="basemapGate"/.test(surfaceStack[0]) ||
+    !/id="viewSpendGate"/.test(surfaceStack[0])) {
+  throw new Error('a map refusal notice escaped the positioned surface stack');
+}
+
+// §5.10 / #30: the weather layers' own gate needs everything the basemap's has.
+// A held layer that only goes quiet, with the switch still reading "on", is the
+// failure this whole mechanism exists to avoid.
+const spendGate = html.match(/<div\b[^>]*id="viewSpendGate"[^>]*>/i);
+const spendGateLoad = html.match(/<button\b[^>]*id="viewSpendLoadBtn"[^>]*>/i);
+if (!spendGate || !spendGateLoad ||
+    !/role="group"/i.test(spendGate[0]) ||
+    !/aria-labelledby="viewSpendGateTitle"/i.test(spendGate[0]) ||
+    !/aria-describedby="viewSpendGateDetail"/i.test(spendGate[0]) ||
+    !/aria-controls="map"/i.test(spendGateLoad[0]) ||
+    !/<p\b[^>]*id="viewSpendAnnounce"[^>]*role="status"[^>]*aria-live="polite"/i.test(html)) {
+  throw new Error('held weather imagery lacks its named on-map action/state');
+}
+// The threshold is a spending preference, so it needs a labelled control and
+// "never ask" has to be a deliberate choice rather than an empty value.
+const spendLimit = html.match(/<select\b[^>]*id="viewSpendLimit"[^>]*>[\s\S]*?<\/select>/i);
+if (!spendLimit ||
+    !/<label\b[^>]*for="viewSpendLimit"/i.test(html) ||
+    !/value="0"[^>]*>never ask</i.test(spendLimit[0])) {
+  throw new Error('the view-spend threshold has no labelled control or no explicit never-ask');
 }
 
 for (const id of [
@@ -68,7 +100,8 @@ if (!/body\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)/s.test(css) ||
     !/\.workspace\{[^}]*min-height:490px/.test(narrow) ||
     !/\.sidebar\{[^}]*height:150px;min-height:150px/s.test(narrow) ||
     !/\.stage\{min-height:340px/.test(narrow) ||
-    !/\.map-surface-notice\{[^}]*left:14px;transform:none;[^}]*width:min\(560px,calc\(100% - 96px\)\);[^}]*grid-template-columns:minmax\(0,1fr\)/s.test(narrow) ||
+    !/\.map-surface-stack\{[^}]*left:14px;transform:none;[^}]*width:min\(560px,calc\(100% - 96px\)\)/s.test(narrow) ||
+    !/\.map-surface-notice\{[^}]*grid-template-columns:minmax\(0,1fr\)/s.test(narrow) ||
     !/\.layers-menu,body\.no-sidebar \.layers-menu\{[^}]*top:12px;bottom:12px;[^}]*max-height:calc\(100vh - 24px\)/s.test(narrow)) {
   throw new Error('320×256 layout does not establish a vertically scrollable, non-overlapping stack');
 }

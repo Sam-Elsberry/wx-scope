@@ -643,7 +643,11 @@
     const cancel = $('radarCancelBtn');
     if (cancel) cancel.hidden = !radarBusy();
     const tag = $('radarStateTag');
+    // A held layer is not simply "on": nothing has been loaded for the view the
+    // user is looking at, and the switch must say so (§5.10).
+    const spendHeld = !!(WX.viewspend && WX.viewspend.holding) && open && !!activeLayer();
     if (tag) tag.textContent = radarBusy() ? 'Radar · loading ' + P().tag + '…' :
+      spendHeld ? 'Radar · paused · ' + P().tag :
       open && activeLayer() ? 'Radar · on · ' + P().tag : open ? 'Radar · no image' : 'Radar · off';
     renderFailureDetails();
     renderMapStatus();
@@ -2641,6 +2645,40 @@
       // The pre-move event deliberately sees the old zoom. Reprice only once
       // Leaflet has committed the destination view.
       WX.on('map:viewsettled', renderCosts);
+
+      // §5.10 / #30: the frame drop above stops the *loop* from re-buying itself
+      // on a gesture, but the one surviving frame is still a tile layer Leaflet
+      // will refill for the new view — 449 KB at z7, measured in #15, with
+      // nothing quoted first. viewspend.js owns the hold and the combined price;
+      // radar only says what it would cost and which layers would spend.
+      if (WX.viewspend && WX.viewspend.register) {
+        WX.viewspend.register({
+          key: 'radar',
+          get label() { return isSatProduct() ? 'satellite imagery' : 'radar'; },
+          quote() {
+            if (!open || !activeLayer()) return null;
+            const tiles = tilesForLayer(productNativeZoom());
+            const mean = typeof WX.tileMeanBytes === 'function'
+              ? WX.tileMeanBytes(P().source) : productTileBytes();
+            return {
+              expected: tiles * mean,
+              ceiling: tiles * productTileBytes(),
+              // What the *next* Play would cost at the destination zoom. The
+              // gesture does not spend it, but quoting the still frame alone
+              // understates the real price of moving a loaded loop by 2-3x
+              // (#15), and the user would meet that bill on a keypress they
+              // reasonably believe they have already paid for.
+              pending: unloadedFrameCount() * tiles * productTileBytes()
+            };
+          },
+          targets() {
+            const out = Array.from(frameLayers.values());
+            if (siteLayer) out.push(siteLayer);
+            return out;
+          },
+          onHoldChange() { renderRefreshState(); }
+        });
+      }
 
       // A severe warning appearing is exactly when a two-minute-old picture
       // stops being good enough.

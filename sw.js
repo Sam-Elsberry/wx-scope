@@ -7,7 +7,7 @@
 
    Bump SHELL_BUILD whenever a shell file changes. */
 
-const SHELL_BUILD = 39;
+const SHELL_BUILD = 40;
 const REGISTRATION_SCOPE = self.registration && self.registration.scope
   ? self.registration.scope : self.location.origin + '/';
 // Cache Storage is origin-global. Encoding the full registration scope keeps
@@ -37,6 +37,7 @@ const SHELL = [
   'js/conditions.js',
   'js/alerts.js',
   'js/mapview.js',
+  'js/viewspend.js',
   'js/radar.js',
   'js/goes.js',
   'js/ui.js',

@@ -197,6 +197,7 @@
           (displayedAge().verified ? ' old' : ' old · unverified') +
           (tileHealth ? (tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here') : '') +
           (shown.severity ? ' · ' + (shown.severity === 'alarm' ? 'check image age/health' : 'age warning') : '') +
+          (WX.viewspend && WX.viewspend.holding ? ' · paused for this view' : '') +
           (WX.data.capHit ? ' · automatic updates paused' : '') : 'Satellite · off';
       mapStatus.className = 'layer-status' + (tileHealth || failure ? ' warn-note' : '');
     }
@@ -617,6 +618,27 @@
       });
       WX.on('timezone', renderSelection);
       WX.on('map:viewsettled', renderStatus);
+
+      // §5.10 / #30. GOES had no `map:viewchange` listener at all, so a zoom-out
+      // refilled the committed overlay on the gesture itself — 625 KB at z7,
+      // measured in #15. viewspend.js holds the tiles and quotes the combined
+      // price; this only reports what GOES would add and which layer spends.
+      if (WX.viewspend && WX.viewspend.register) {
+        WX.viewspend.register({
+          key: 'goes',
+          label: 'satellite clouds',
+          quote() {
+            if (!open || !layer) return null;
+            const selected = config();
+            const tiles = tilesForView(selected.nativeZoom);
+            const mean = typeof WX.tileMeanBytes === 'function'
+              ? WX.tileMeanBytes('gibs') : selected.tileBytes;
+            return { expected: tiles * mean, ceiling: estimatedCost().bytes };
+          },
+          targets() { return layer ? [layer] : []; },
+          onHoldChange() { renderStatus(); }
+        });
+      }
       WX.on('tiles:measured', renderSelection);
       WX.on('data:cap', renderSelection);
       WX.on('data:uncap', () => {

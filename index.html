@@ -229,6 +229,22 @@
         </div>
         <p class="note" id="capNote" role="status">Auto-polling stops if the cap is reached. Manual actions still work.</p>
 
+        <div class="row">
+          <label class="row-k" for="viewSpendLimit">ask above</label>
+          <select id="viewSpendLimit" class="wx-select grow">
+            <option value="128">128 KB</option>
+            <option value="256">256 KB</option>
+            <option value="384">384 KB</option>
+            <option value="512">512 KB</option>
+            <option value="1024">1 MB</option>
+            <option value="2048">2 MB</option>
+            <option value="0">never ask</option>
+          </select>
+        </div>
+        <p class="note">Panning or zooming spends on whatever imagery is showing. Above this
+          figure the map holds the picture you already have and quotes the new view first.
+          Under a cap it also never spends more than a tenth of what is left.</p>
+
         <label class="check">
           <input type="checkbox" id="measureToggle">
           <span>Measure real tile sizes</span>
@@ -289,16 +305,31 @@
     <!-- A refused wide basemap view used to leave only the near-black Leaflet
          background. Keep the data gate, but make its reason and explicit
          one-view action visible without requiring discovery of Layers first. -->
-    <div class="map-surface-notice" id="basemapGate" role="group"
-         aria-labelledby="basemapGateTitle" aria-describedby="basemapGateDetail" hidden>
-      <b id="basemapGateTitle">Street map paused</b>
-      <span id="basemapGateDetail"></span>
-      <span class="map-surface-actions">
-        <button class="btn xs" id="basemapGateLoadBtn" aria-controls="map" hidden>Load this view</button>
-        <button class="btn xs" id="basemapGateZoomInBtn" aria-controls="map" hidden>Zoom in · less data</button>
-      </span>
+    <div class="map-surface-stack">
+      <div class="map-surface-notice" id="basemapGate" role="group"
+           aria-labelledby="basemapGateTitle" aria-describedby="basemapGateDetail" hidden>
+        <b id="basemapGateTitle">Street map paused</b>
+        <span id="basemapGateDetail"></span>
+        <span class="map-surface-actions">
+          <button class="btn xs" id="basemapGateLoadBtn" aria-controls="map" hidden>Load this view</button>
+          <button class="btn xs" id="basemapGateZoomInBtn" aria-controls="map" hidden>Zoom in · less data</button>
+        </span>
+      </div>
+      <!-- The same gate for the raster weather layers. Separate from the
+           basemap's because the two can be paused for different reasons at the
+           same time, and a merged notice would have to explain both at once. -->
+      <div class="map-surface-notice" id="viewSpendGate" role="group"
+           aria-labelledby="viewSpendGateTitle" aria-describedby="viewSpendGateDetail" hidden>
+        <b id="viewSpendGateTitle">Weather imagery paused</b>
+        <span id="viewSpendGateDetail"></span>
+        <span class="map-surface-actions">
+          <button class="btn xs" id="viewSpendLoadBtn" aria-controls="map" hidden>Load this view</button>
+          <button class="btn xs" id="viewSpendZoomInBtn" aria-controls="map" hidden>Zoom in · less data</button>
+        </span>
+      </div>
     </div>
     <p class="sr-only" id="basemapAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+    <p class="sr-only" id="viewSpendAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
     <div class="stage-empty" id="mapEmpty">
       <div class="empty-art">◎</div>
@@ -541,6 +572,7 @@
 <script defer src="js/conditions.js"></script>
 <script defer src="js/alerts.js"></script>
 <script defer src="js/mapview.js"></script>
+<script defer src="js/viewspend.js"></script>
 <script defer src="js/radar.js"></script>
 <script defer src="js/goes.js"></script>
 <script defer src="js/ui.js"></script>

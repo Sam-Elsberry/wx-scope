@@ -12,6 +12,7 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 | `js/conditions.js` | Nearest-station observation, forecast, hourly strip, **and the time zone everything else formats with**. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry sweep, offline cache, NEW badges, urgent banner, notifications, watchlist. |
 | `js/mapview.js` | Leaflet lifecycle, NWS warning polygons, storm-motion drawing, OSM town labels. |
+| `js/viewspend.js` | The pan/zoom spend gate for the raster weather layers (§5.10). Owns the threshold preference, the combined quote across every paid layer, the on-map refusal, and the only place in the app that touches Leaflet `GridLayer` internals. |
 | `js/radar.js` | Products, frame layers, playback, staleness, storm motion, auto-poll, cost estimates. **Largest and trickiest file.** |
 | `js/goes.js` | Independent opt-in GOES overlay: transactional tile admission, recurring view health, age/status, opacity, satellite policy and cost. |
 | `js/ui.js` | Side panel, keyboard table, situation summary, data-cap response, service worker, boot order. |
@@ -20,6 +21,10 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 calls `WX.initCore()` so the first persisted-cap evaluation cannot be lost.
 **`location.initUI()` must run before `alerts.initUI()`** — the alert cache is
 only valid for a known location.
+**`viewspend.initUI()` must run after `radar.initUI()` and `goes.initUI()`** —
+they register their paid layers during their own setup, and its
+`map:viewchange` listener has to run after radar's own frame teardown so it
+holds the layers that actually survive the gesture.
 Note the consequence: the `location` event fired by restoring a saved location
 at boot happens *before* later modules have subscribed, which is why
 `conditions.initUI()` also reads the cached grid point directly at the end of
@@ -41,7 +46,7 @@ Modules never reach into each other; they use `WX.on` / `WX.emit`.
 | `map` | `{open: bool}` — the persistent location map was created or destroyed. |
 | `map:click` | Leaflet click, payload is the Leaflet event (has `.latlng`). Both location picking and storm motion listen; each checks the other's mode first. |
 | `map:viewchange` | `movestart`/`zoomstart` — fires *before* the view moves, so listeners can drop cached layers before Leaflet asks them for tiles. |
-| `map:viewsettled` | `moveend`/`zoomend`, after the destination zoom is authoritative. Cost/status consumers reprice here, never on the pre-move event. |
+| `map:viewsettled` | `moveend`/`zoomend`, after the destination zoom is authoritative. Cost/status consumers reprice here, never on the pre-move event, and `viewspend.js` decides here whether the destination is affordable. |
 | `timezone` | The location's IANA zone was resolved or cleared. Anything that has already printed a clock must reprint it. |
 | `saved:changed` | The saved-places list changed; the watchlist reprices itself. |
 | `tiles:measured` | A real per-tile byte count arrived; meter and cost ceiling update. |
