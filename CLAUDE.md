@@ -23,28 +23,40 @@ how to change the app without breaking it.
 - Serve with `python serve.py 8777`, never `python -m http.server`.
 - **Any edit to `index.html`, `css/`, `js/` or the shell file list** needs a
   `SHELL_BUILD` bump in `sw.js` and the matching `EXPECTED_SHELL_BUILD` in
-  `selftest.html` (a test enforces they agree). Without it the service worker serves stale code and the edit "does
-  nothing".
+  `selftest.html` (a test enforces they agree). Without it the service worker
+  serves stale code and the edit "does nothing".
 - Pollers don't tick in the embedded preview pane (`document.hidden`). Use the
   `WX.Poller(fn, { isHidden: () => false })` seam and wait on conditions, not
   tick counts.
 
 ## Tests (details: docs/handoff/08-testing.md)
 
-`node` is not on PATH in the agent shell yet (tracked as an issue). Until that is
-fixed, pass both runtimes explicitly:
+`npm test` is the one command, on the laptop and in the cloud alike. It runs
+`tests/run-all.js`, which syntax-checks the app scripts and then runs every
+Node test plus `tests/server-hardening.test.py` under an auto-detected
+Python 3.
+
+If `node` isn't on PATH in your shell, call npm by full path instead:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\verify.ps1 `
-  -NodePath "$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe" `
-  -PythonPath "$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+& 'C:\Program Files\nodejs\npm.cmd' test
 ```
 
-Do not append `2>&1`: the Python server test logs to stderr, and PowerShell 5.1
-turns a passing run into exit code 255. Browser suites (`tests/ux-browser.test.js`,
-`tests/accounting-browser.test.js`) need `serve.py` running and are not in
-`verify.ps1`. None of the suites contacts upstream providers; don't add live
-traffic without the owner's OK.
+`tests\verify.ps1` still works as a thin Windows wrapper (same `-NodePath` /
+`-PythonPath` / `-PythonArgs` params as before) and additionally runs the
+PowerShell-only `verify-python-runtime.test.ps1`. Do not append `2>&1` to it:
+the Python server test logs to stderr, and PowerShell 5.1 turns a passing run
+into exit code 255.
+
+Browser suites (`tests/ux-browser.test.js`, `tests/accounting-browser.test.js`)
+need `serve.py` running and are not in `npm test`/`verify.ps1`. Run
+`python serve.py 8781`, then `npm run test:browser`. They need `playwright`
+installed (`npm install`) and either a local Chrome/Edge, `WX_BROWSER_BIN`, or
+Playwright's own downloaded Chromium (`npx playwright install chromium`);
+laptop only — a cloud session generally can't reach weather/tile providers or
+Playwright's browser-download host unless that domain is explicitly allowed.
+None of the suites contacts upstream providers; don't add live traffic
+without the owner's OK.
 
 ## Where to read (read only what the task touches)
 
@@ -93,7 +105,7 @@ asks for it.
 - **Branch per issue:** `git switch -c <N>-short-slug` from an up-to-date `main`.
 - **Commit** with a message that references the issue. The final commit or the PR
   body says `Fixes #<N>` so merging closes it.
-- **Before calling it done:** `verify.ps1` passes, `SHELL_BUILD` is bumped if
+- **Before calling it done:** `npm test` passes, `SHELL_BUILD` is bumped if
   shell files changed, and docs are updated per §11.
 - **New bugs or ideas go in `gh issue create`** with labels (`bug` + `P1`/`P2`/`P3`,
   or `enhancement`, `data-cost`, `dependencies`, `tooling`, `needs-decision`,

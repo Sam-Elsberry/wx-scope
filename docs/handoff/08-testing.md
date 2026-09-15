@@ -9,13 +9,24 @@ single-flight/new-alert/unit regressions, async-guard and accessibility semantic
 the ground rules, and **the `$('…')` scrape**. Ids assembled at run time remain in
 `DYNAMIC_IDS`.
 
-`tests/verify.ps1 -NodePath <node> -PythonPath <python>` syntax-checks every app
-script and `sw.js`, then runs real UI boot ordering, fake-clock cap/midnight
-lifecycle, full service-worker install/activate/fetch/message behavior,
-cross-tab and per-occurrence accounting, fetch/body lifetime, location races,
-conditions ownership, map schema/cap safety, radar tile/lifecycle behavior, CSP,
-ETags, launcher ordering and malformed-request regressions. None contacts
-upstream.
+GitHub Actions (`.github/workflows/tests.yml`) runs `npm test` on Ubuntu for
+every pull request and every push to `main`; a red check blocks nothing by
+itself, but don't merge on red.
+
+`npm test` (i.e. `node tests/run-all.js`) syntax-checks every app script and
+`sw.js`, then runs real UI boot ordering, fake-clock cap/midnight lifecycle,
+full service-worker install/activate/fetch/message behavior, cross-tab and
+per-occurrence accounting, fetch/body lifetime, location races, conditions
+ownership, map schema/cap safety, radar tile/lifecycle behavior, CSP, ETags,
+launcher ordering and malformed-request regressions. None contacts upstream.
+`tests/run-all.js` is the single source of truth for the Node test order and
+the Python auto-detection (`--python <exe>` / `--python-arg <arg>` /
+`WX_PYTHON`, otherwise `python3`, then `python`, then on Windows `py -3`).
+`tests/verify.ps1 [-NodePath <node>] [-PythonPath <python>] [-PythonArgs ...]`
+is a thin Windows wrapper: it resolves Python via `python-runtime.ps1`, runs
+the PowerShell-only `verify-python-runtime.test.ps1` (which `run-all.js`
+prints a SKIP line for, since there's no PowerShell to run it against off
+Windows), and then calls `run-all.js` with that resolved Python.
 
 The focused harnesses are the ones to extend rather than duplicate:
 
@@ -43,11 +54,17 @@ The focused harnesses are the ones to extend rather than duplicate:
 | `tests/ui-boot.test.js` | The real `ui.js` boot order, cap-intent snapshots, F5 ownership with a dialog open, and keyboard auto-repeat policy. |
 | `tests/audit-2026-09-05.probe.js` | Entry point that runs `conditions-state-ownership` and `goes-overlay` for the I01–I06 desired behaviour, and checks the GOES live-region markup. |
 
-Two further suites need a real browser, so they are not in `verify.ps1`. Run
-`python serve.py 8781`, then `node tests/ux-browser.test.js` and
-`node tests/accounting-browser.test.js`. They find `playwright` on the module
-path or in the bundled Codex runtime, and a local Chrome or Edge (or
-`WX_BROWSER_BIN`).
+Two further suites need a real browser, so they are not in `npm test`/
+`verify.ps1`. Run `python serve.py 8781`, then `npm run test:browser` (or
+`node tests/ux-browser.test.js` and `node tests/accounting-browser.test.js`
+directly). They `require('playwright')` — run `npm install` first — and look
+for a browser in this order: `WX_BROWSER_BIN`, a local Chrome/Edge at the
+usual Windows install paths, then Playwright's own bundled Chromium (install
+it once with `npx playwright install chromium`; never run that automatically,
+it downloads a browser). These are laptop-only in practice: a cloud session
+typically cannot reach the weather/tile providers the app itself would hit,
+nor Playwright's browser-download host, unless that domain is explicitly
+allowed for the session.
 
 | File | Covers |
 | --- | --- |

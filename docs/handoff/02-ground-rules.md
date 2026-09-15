@@ -18,6 +18,10 @@ These are not preferences. Changing any of them changes what the app *is*.
   do not assume either outcome.) Test both the served full-map path and the
   double-click path.
 - **No CDN.** Everything needed to run is in the folder.
+- **`package.json` is dev/test tooling only.** It pins `playwright` for the
+  browser test suites and provides `npm test`/`npm run test:browser`. The
+  shipped app still needs no install and no package manager — nothing under
+  `js/`, `index.html`, `css/` or `sw.js` may come to depend on `node_modules`.
 - **Desktop only.** No phone layout, no touch targets, no bottom sheets. It
   assumes a window, a keyboard and a pointer.
 - **Nothing spends data without the user asking.** If you add a fetch, it needs

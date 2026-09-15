@@ -1,0 +1,16 @@
+{
+  "name": "wx-scope",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dev/test tooling for WX-SCOPE (a no-build, no-framework desktop PWA). The shipped app needs no npm install; this package.json exists only to pin the browser-test dependency and to run the test suite.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node tests/run-all.js",
+    "test:browser": "node tests/ux-browser.test.js && node tests/accounting-browser.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
