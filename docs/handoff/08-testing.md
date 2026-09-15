@@ -9,6 +9,10 @@ single-flight/new-alert/unit regressions, async-guard and accessibility semantic
 the ground rules, and **the `$('…')` scrape**. Ids assembled at run time remain in
 `DYNAMIC_IDS`.
 
+GitHub Actions (`.github/workflows/tests.yml`) runs `npm test` on Ubuntu for
+every pull request and every push to `main`; a red check blocks nothing by
+itself, but don't merge on red.
+
 `npm test` (i.e. `node tests/run-all.js`) syntax-checks every app script and
 `sw.js`, then runs real UI boot ordering, fake-clock cap/midnight lifecycle,
 full service-worker install/activate/fetch/message behavior, cross-tab and

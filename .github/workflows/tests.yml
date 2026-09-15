@@ -1,0 +1,34 @@
+# Runs the offline test suite on Linux for every pull request and every push
+# to main. No test contacts upstream weather/tile providers, and browser
+# suites are not run here (they need a browser download; see
+# docs/handoff/08-testing.md). The PowerShell-only runtime check stays on
+# Windows via tests/verify.ps1.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: npm test
