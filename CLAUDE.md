@@ -111,6 +111,7 @@ what you can, push the branch, comment what's left, and add `manual-check`.
 - **Find work:** `gh issue list` (add `--label P2`, `--label data-cost`, …).
   **Read one:** `gh issue view <N>`. Don't dump every issue body.
 - **Branch per issue:** `git switch -c <N>-short-slug` from an up-to-date `main`.
+  Cloud sessions use the `claude/...` branch they are assigned instead.
 - **Commit** with a message that references the issue. The final commit or the PR
   body says `Fixes #<N>` so merging closes it.
 - **Before calling it done:** `npm test` passes, `SHELL_BUILD` is bumped if
@@ -121,4 +122,8 @@ what you can, push the branch, comment what's left, and add `manual-check`.
   needs the owner in person. Never start a new markdown tracker.
 - In PowerShell 5.1, don't pass text containing double quotes as a `gh`
   argument; it gets split. Use `--body-file`, or `gh api ... --input file.json`.
-- Commit, push or open PRs only when the owner asks.
+- **Without asking:** commit and push to the branch you're working on (including
+  a PR's branch while Auto-fix is on), and open a PR when an issue's work is
+  done. The owner reviews every change in the PR.
+- **Only when the owner asks:** push directly to `main`, merge a PR,
+  force-push, rewrite published history, or delete a branch.
