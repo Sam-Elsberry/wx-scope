@@ -61,6 +61,31 @@ traffic without the owner's OK.
 `js/radar.js` (133 KB) and `js/core.js` (92 KB) are large: grep for the function
 you need rather than reading them whole.
 
+## Cloud vs laptop: which issues this session may take
+
+Check where you are running first: cloud sessions have `CLAUDE_CODE_REMOTE=true`
+(`echo $CLAUDE_CODE_REMOTE`); on the owner's Windows laptop it is unset.
+
+| Label | Cloud session | Laptop session |
+|---|---|---|
+| `cloud-ok` | Work it. | Work it. |
+| `needs-laptop` | **Don't start it.** Tell the owner it needs the laptop and why (the reason is in the label description and the issue body). | Work it. |
+| `needs-decision` | Don't start either place. Summarise the options and ask the owner. | Same. |
+| No `cloud-ok`/`needs-laptop` label | Classify it first with the rule below, add the label (`gh issue edit N --add-label ...`), and say which you chose. | Same. |
+
+**Rule:** `needs-laptop` if the work needs any of these. Otherwise `cloud-ok`.
+- live provider traffic (weather APIs, tiles, Overpass, Nominatim, census.gov and similar), which the cloud network blocks;
+- measuring real byte sizes;
+- judging how something looks;
+- a real browser, screen reader or `file://` check;
+- running Windows-only files (`run.cmd`, `.ps1`).
+
+If a `cloud-ok` issue turns out to need the laptop partway through, stop.
+Commit and push what is done on the branch, comment on the issue with what is
+left and why, and swap the label to `needs-laptop`. Doing only the code-only
+part of a `needs-laptop` issue in the cloud is fine when the owner explicitly
+asks for it.
+
 ## Issue workflow (GitHub)
 
 - **Find work:** `gh issue list` (add `--label P2`, `--label data-cost`, …).
@@ -72,5 +97,8 @@ you need rather than reading them whole.
   shell files changed, and docs are updated per §11.
 - **New bugs or ideas go in `gh issue create`** with labels (`bug` + `P1`/`P2`/`P3`,
   or `enhancement`, `data-cost`, `dependencies`, `tooling`, `needs-decision`,
-  `manual-check`, `roadmap`). Never start a new markdown tracker.
+  `manual-check`, `roadmap`), plus `cloud-ok` or `needs-laptop`. Never start a
+  new markdown tracker.
+- In PowerShell 5.1, don't pass text containing double quotes as a `gh`
+  argument; it gets split. Use `--body-file`, or `gh api ... --input file.json`.
 - Commit, push or open PRs only when the owner asks.
