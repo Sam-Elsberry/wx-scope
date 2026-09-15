@@ -1,0 +1,29 @@
+# §9. State on disk
+
+*Part of the WX-SCOPE handoff docs — see the [index](README.md).*
+
+Everything is in `localStorage` under the `wxscope.` prefix:
+
+| Key | Holds |
+| --- | --- |
+| `location`, `savedPlaces` | The current place and the saved list. |
+| `alertCache`, `seenAlertIds` | Versioned 6-hour offline alert cache with exact fixed-four query point and bounded clock provenance; ids already announced. |
+| `seenAlertLocation` | The coordinates `seenAlertIds` belongs to; a different place gets a fresh silent baseline. |
+| `alertPoll` | `{on, mins, adapt}` for the alert poller. `on`/`adapt` must be literal booleans (§5.7a). |
+| `radarProduct`, `radarPollSec`, `radarAdapt`, `radarOpacity`, `loopFrames` | Radar preferences. |
+| `goesBand`, `goesSat`, `goesOpacity` | GOES overlay band, optional **manual** East/West override, and opacity. Absence of `goesSat` means automatic longitude policy; a failed refresh must preserve that absence. |
+| `legend`, `townLabels`, `units`, `notify`, `condWithAlerts` | Display preferences. |
+| `basemap` | Whether the street basemap may load at all. Gates the app's most expensive source, so it is read through `WX.store.bool` (§5.7a, §5.10). |
+| `usage` | Read-only migration base for pre-ledger installs. Do not resume whole-record writes. |
+| `usageEpochV2`, `usageBase.<epoch>`, `usageLedger.*` | Current reset generation, immutable compacted base, and additive per-document usage records (§5.8). |
+| `dataCapState` | Versioned shared `{v, mb, scope}` cap state. `dataCap`/`dataCapScope` remain migration inputs only. |
+| `tileBytesV2`, `measureTiles` | Measured per-tile sizes, and whether to measure. v1 records used a different divisor and are discarded on read. |
+| `geocodeCache`, `geocoderEndpoint` | Last 60 validated forward/reverse results; explicit compliant Nominatim proxy endpoint (never the public origin or `/`). |
+| `offlineShellReservationV1` | Durable protocol-2 shell install operation/version/reservation timestamp used to rejoin or reconcile after reload. |
+| `shellUsage.<op>.reserve`, `shellUsage.<op>.receipt.<seq>` | The offline copy's immutable hold and its latest worker receipt. Never in the additive ledger; only the highest sequence is kept, and old settled operations are pruned (§5.9). |
+| `shellUsageReset.<epoch>` | Per-operation spent snapshot taken by a history clear, so pre-clear offline bytes stay out of the new epoch. Only the current epoch's is kept. |
+| `sidebarCollapsed`, `panel.<id>`, `disclosure.<id>` | Panel folding, and the open/closed state of each named settings disclosure (`details.settings[id]`). |
+| `wx.<lat>,<lon>` | Per-location NWS grid point: station, city, **time zone**, forecast URLs and `cachedAt`; expires after seven days. Carries `v` — bump `META_VERSION` when the shape changes. |
+
+All access is guarded — private browsing throws on `localStorage`.
+

@@ -1,3 +1,5 @@
+> **Archived 2026-09-15 — no longer maintained.** Open work moved to GitHub issues (the open K01–K11 findings became issues #1–#11). The handoff docs moved from `HANDOFF.md` to [`docs/handoff/`](../handoff/README.md). Read this file only when an issue points here; line numbers and statuses below are historical.
+
 # WX-SCOPE fix list — status as of 2026-09-14
 
 A full code audit on 2026-09-14 found eleven new issues (**K01–K11**, below).
@@ -696,7 +698,7 @@ of previously closed findings.
 
 Each I-series finding was reproduced by executing the current production
 module in an existing isolated fixture. The reproducible snapshot is
-[`tests/audit-2026-09-05.probe.js`](tests/audit-2026-09-05.probe.js).
+[`tests/audit-2026-09-05.probe.js`](../../tests/audit-2026-09-05.probe.js).
 It uses mocked weather responses and performs no provider requests. At audit
 time it asserted the faulty behavior. The remediation has since converted it
 into a desired-behavior regression entry point, which `verify.ps1` now runs.

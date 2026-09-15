@@ -35,7 +35,7 @@
 <h1>WX-SCOPE SELF TEST</h1>
 <p class="lead">
   Not a substitute for testing against the live app — the interesting failures in this codebase are all
-  third-party feed behaviour, and those are still checked by hand (see HANDOFF.md §8). This covers the two
+  third-party feed behaviour, and those are still checked by hand (see docs/handoff/08-testing.md). This covers the two
   things that <em>can</em> be checked mechanically and were previously done by eye: the pure functions, and
   whether every <code>$('…')</code> in the JS resolves against the real markup. Nothing here touches the
   network or costs a byte. Serve the folder (<code>serve.py</code>) rather than opening this over
@@ -656,7 +656,7 @@ window.__runWxSelftest = function () {
   })();
 
   /* ================= DOM references ================= */
-  // The scrape HANDOFF.md §8 describes: every $('…') in the JS must resolve
+  // The scrape docs/handoff/08-testing.md describes: every $('…') in the JS must resolve
   // against the real markup. Ids assembled at run time cannot be seen by a
   // regex, so they are listed explicitly — if you add another, add it here.
   const DYNAMIC_IDS = [

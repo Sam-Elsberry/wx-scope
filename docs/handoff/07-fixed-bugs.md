@@ -1,0 +1,120 @@
+# §7. Bugs already fixed — do not reintroduce
+
+*Part of the WX-SCOPE handoff docs — see the [index](README.md).*
+
+Every one of these was a real defect found in this codebase. They cluster
+tightly around the invariants above.
+
+| Symptom | Cause |
+| --- | --- |
+| Velocity showed clear skies over storms | 4-letter site id; IEM returns a transparent tile for unknown sites |
+| Velocity would have shown 2022 weather as live | `N0U` frozen but still served |
+| Radar invisible until the user touched the timeline | `showFrame` guarded on `open`, which is still false during the first load |
+| Colour key missing until something re-rendered | Same `open` mistake, different function |
+| Two products stacked on the map, mislabelled | Product loaders didn't re-check `product` after awaits |
+| Blank map under a caption naming a frame | Pan during a frame load purged the layer being awaited |
+| Kentucky's tornado warning shown over Seattle | Alert render didn't re-check location after the await |
+| Old location's alerts left in the list | Location handler cleared badge/banner but not the list |
+| Zombie map downloading tiles while "radar is off" | `frameLayerFor` called `mapview.ensure()` |
+| Visible frame deleted after a poll | `frameIdx` treated as stable across a rolling frame list |
+| Miami permanently reporting Oklahoma weather | Conditions cache key read `WX.state` after two awaits |
+| Data meter overcounting API traffic 5.3× | Measured decompressed bodies |
+| Cost estimates understating radar 4× | 256px tile weight for 512px tiles |
+| 4.2 KB spent on a plain page load | Conditions listened to `alerts` instead of `alerts:checked` |
+| Three arrow presses advanced one frame | Target computed from `frameIdx`, which lags the await; then commits raced |
+| Three `R` presses launched three loads | `open` set only at the end; keyboard path bypassed the button disable |
+| Cap reset promised resumption that never happened | Nothing recorded what had been running |
+| Editing a file appeared to do nothing | No cache headers + SW `cache.addAll` reading through the HTTP cache |
+| A 5 MB cap silently reset on every reload | The counter it measured against lived only in memory |
+| Meter re-charged for cached tiles after a reset | `resetData` cleared `seenTiles` along with the totals |
+| Forecast button quoted 5× its real cost | The figure was a guess; the endpoint is 1.3 KB gzipped |
+| Flood and winter warnings drew nothing on the map | `drawWarnings` skipped any event with no named style |
+| Expired warnings held the banner and the badge indefinitely | Nothing ever re-examined an alert after it was rendered |
+| Every clock read in the browser's zone | `/points`' `timeZone` was fetched and discarded |
+| Alert county lists clipped mid-line | `-webkit-line-clamp` without a matching `max-height` |
+| A `</script>` inside a test string blanked `selftest.html` | The HTML parser does not know about JS string literals |
+| Reload over a daily cap restarted alerts; midnight never cleared it | Cap listeners/restoration ran after the first evaluation, with no rollover timer |
+| Load radar then switch product produced a blank “open” map | Opening was outside `loadGen`; it now settles the latest selected product before commit |
+| Fresh profiles selected every loop frame | Missing storage was coerced to `0`; absence now means four while an explicit `0` is preserved |
+| Repeated A/W shortcuts launched duplicate paid requests | Button disable was mistaken for serialization; public paid actions now use `WX.singleFlight` |
+| Closing immediately lost the latest usage burst | Batched totals had no `pagehide`/hidden flush |
+| A cached restart suppressed a genuinely new warning | Cached/persisted ids were not treated as the first fresh response's baseline |
+| GPS/pin/manual location silently disclosed coordinates | Reverse naming was automatic; it is now a priced explicit, cached, rate-limited action |
+| SITE selected during opening left reflectivity labels and no layer | Product changes now invalidate the opening generation and the opener retries the winner |
+| Forecast/hourly ignored the °F/°C control | Loaded period arrays were discarded instead of normalized and re-rendered |
+| A failed shell file could replace a complete offline cache | Install treated non-OK as success and activation deleted caches outside WX-SCOPE |
+| Null observation values rendered as zero after validation | Numeric conversion must reject null before `Number(null)` coercion |
+| A stored `"false"` restored polling, labels and alert-linked refreshes | Preferences were read by truthiness; `WX.store.get` returns any JSON value |
+| A failed alert check left the badge, banner, title and summary speaking for an older response | `showFailure` replaced the list only, and had no last-success record |
+| An IEM outage looked like clear skies, probed three sites and never backed off | `fetchValidTime` returned `null` for 404, 500, timeout and bad JSON alike |
+| A slow device clock accepted and drew a two-hour-old single-site scan | Freshness was `Date.now() - epoch`, with no source clock and no future bound |
+| A failed SITE→COMPOSITE switch left the site image under the composite tag with no age | The relabel happened before the outgoing layer was torn down |
+| A new worker could not use a complete older shell it had deliberately retained | `readyCache()` only ever looked at the current version's caches |
+| A repeatedly 404ing station bought a points/stations remap on every retry | A fresh mapping that still 404s was treated as obsolete rather than terminal |
+| A future-dated grid-point cache stayed valid indefinitely | Its age was negative, and only an upper bound was checked |
+| Screen readers re-announced the same tornado warning twice a minute | The alert list and banner were live regions whose countdowns tick every sweep |
+| The opt-in tile probe's second request never reached the meter | `measureTile` fetched outside `countBody` and its timing entry was deduplicated away |
+| A same-origin geocoder proxy was charged twice and billed to the shell | `sourceFor` returned shell for every same-origin URL before testing endpoints |
+| A cache-evicted tile re-downloaded for free, undercounting the cap | `seenTiles` suppressed a URL for the whole session, including proven transfers |
+| An unchanged alert collection kept expired warnings alive | `AlertCollection.updated` was mistaken for server-now; only a bounded readable response clock is authoritative (D01) |
+| An alert survived past CAP `expires` | The later of `ends`/`expires` was chosen; the earlier valid terminal time now wins (D02) |
+| A malformed HTTP-200 alert body announced all-clear | `features` was not structurally validated before commit/cache (D03) |
+| A warning cached on one side of a boundary appeared on the other | A 0.05° tolerance replaced exact fixed-four point identity (D04) |
+| Direct IEM imagery trusted the device clock | HTTP `Date` is not CORS-safelisted; single-site imagery is now refused without response-owned source time (D05) |
+| Failed radar tiles looked like clear sky | Leaflet aggregate `load` also follows errors; visible tile success/error ratios now gate commit and preserve verified imagery (D06) |
+| Two tabs lost usage and disagreed on the cap | Each rewrote one shared snapshot; additive epoch ledgers and storage reconciliation now coordinate them (D07) |
+| Rapid same-URL tiles were free, while a late timing double-charged one request | Correlation used URL/time heuristics instead of occurrence ids/state (D08) |
+| Moving during radar open committed the old nearest site | Location did not invalidate the opening generation (D09) |
+| A poll silently undid a manual radar-site choice | The transition left the old site authoritative until its await finished (D10) |
+| Panning mid-swap exposed an unloaded replacement | The view change removed the awaited layer but the continuation still hid the verified one (D11) |
+| A units toggle resurrected conditions after refresh failure | Failure changed only the DOM and left the old model authoritative (D12) |
+| Conditions tests asserted a source clock production cannot read | Mocks exposed cross-origin `Date`; the CORS-filtered device/unverified path is now explicit (D13) |
+| A delayed old-station observation overwrote a newer remap | Observation commit did not verify metadata generation (D14) |
+| Search results reopened after manual/GPS/saved selection | Applying a location did not abort/invalidate the outstanding search (D15) |
+| Separate tabs could violate Nominatim's aggregate rate limit | Public direct geocoding relied on per-document throttling; the endpoint is now proxy-only (D16) |
+| Clearing a cap left offline copy disabled | Re-entry into a one-shot service-worker initializer skipped control reconciliation (D17) |
+| A slow offline install timed out and each retry reserved another 2 MiB | Reservation lifetime followed the UI request rather than one durable worker operation (D18) |
+| One deployment/old worker deleted another shell generation | Origin-global cache names lacked registration-scope/build ownership (D19) |
+| Update reload could still be served by the old worker | UI acted on `installed` instead of controller change plus re-verification (D20) |
+| Changed bytes could receive 304 within one mtime second | The server had only `Last-Modified`; it now uses content SHA-256 ETags (D21) |
+| A known location still said “Set a location” | Alerts initialized from event timing rather than current location state (D22) |
+| Importing `serve.py` parsed a tool's unrelated arguments | CLI parsing ran at module import instead of under `main()` (D23) |
+| An occupied port could open an unrelated page | `run.cmd` launched the browser before bind; `serve.py --open-browser` now owns the post-bind launch (D24) |
+| Two overlapping history clears erased usage recorded after the newer one | `clearHistory()` pruned against its own captured epoch instead of re-reading the current one (E01) |
+| Every reload stranded one permanent usage ledger key where Web Locks are absent | The fallback owner was random per document; it is now the tab's sessionStorage identity, with dead records collected (E02) |
+| One hung shell asset disabled the offline button until a reload | Neither the worker's fetch loop nor the page's install promise had any deadline or recovery path (E03) |
+| Saved-place, forecast and hourly results were silent to screen readers | The buttons named no region and only repainted markup; results now announce from the click path only (E04) |
+| A malformed Overpass element put a town label on Null Island | `Number.isFinite(Number(el.lat))` accepts `null`, `''` and `[]`, all of which coerce to 0 (E05) |
+| An alert with empty properties rendered as a permanent phantom warning | `validAlertFeature` never required an event name, and with no `ends`/`expires` it could not expire (E06) |
+| A caller's `AbortSignal` to `trackedFetch` was silently discarded | It assigned its own controller's signal over `opts.signal` instead of chaining, unlike `quietFetch` (E07) |
+| A forecast press during a station remap did nothing at all, with no message | The continuation correctly discarded its result, and a press in that window joined the same doomed flight (E08) |
+| The basemap kept downloading after the data cap was hit | It was the only source in the app with no `capHit` check anywhere; every other module already stopped (E09) |
+| One accidental zoom-out could spend a whole 5 MB cap | Pan and zoom are gestures, so they never went through the rule that spending needs a visible trigger and a quoted price (E09) |
+| Zooming out produced a featureless black map while Street map remained checked | The wide-view data gate existed only inside a closed Layers menu; the surface had no persistent zero-network state or priced action (G01) |
+| DATA/GOES prices described the zoom being left | `map:viewchange` fires before Leaflet changes zoom; destination pricing now uses `map:viewsettled` (G02) |
+| Wide basemap views were underquoted and undercounted | The cost model ignored the binding's `Leaflet - 1` camera and 512px footprint, while the meter assigned every source zoom the z8 average (G03) |
+| A retained GOES image stopped ageing after a failed refresh | Status repainted only on unrelated events and failure text masked the visible timestamp; a live ticker now preserves both (G04) |
+| Hiding/changing GOES left a candidate fetching for up to five seconds | The candidate was local to one async call rather than a globally cancellable pending layer (G05) |
+| One GOES refresh failure disabled future automatic East/West selection | Rollback stored the concrete displayed satellite as a manual override instead of restoring the policy that selected it (G06) |
+| A pan could leave all GOES tiles failed while status still said healthy | Only the first tile cycle was admitted; committed layers now validate every later Leaflet loading cycle (G07) |
+| The copied GOES summary disagreed with the live layer age | It ignored readable source-clock skew and always claimed device-clock/unverified age (G09) |
+| A failed or retried offline install permanently overcharged the cap | The reservation was an irreversible ledger debit; it is now a provisional hold settled by sequenced worker receipts (H01) |
+| A forecast remap froze conditions on "reading nearest station…" | One metadata generation invalidated every flight; the observation now owns its station identity (H02) |
+| Opening radar flipped the badge to "on" while the caption kept the old state | `openRadar()` set no interim caption before its first await (H03) |
+| F5 reloaded the whole page while the shortcuts dialog was open | The modal check ran before the raw-phase F5 lookup (H04) |
+| Unnamed CSP directives (style, frame, form…) were unrestricted | No `default-src`; the policy now names every directive (H05) |
+| Two GOES refreshes bought two probe sequences and discarded the first | Every refresh superseded the last; identical band/satellite/place flights now join (I01) |
+| The copied summary called a failed GOES view healthy | `summary()` omitted tile health and refresh failure (I02) |
+| Yesterday's "Tonight" forecast looked current | Periods carried no date, issue time or expiry (I03) |
+| A °F/°C switch reopened a closed hourly strip | Rendering and visibility were the same flag (I04) |
+| The GOES refresh button was disabled at the cap while F5 still worked | The dedicated button gated on `capHit`; manual actions are allowed over the cap (I05) |
+| GOES re-announced its whole status every 15 seconds | The ticking status paragraph was itself a live region (I06) |
+| "Checking alerts…" stayed under a newly chosen place | Only a *current* request cleared the status line; the `location` handler now does (J01) |
+| "Paused at cap" appeared with automatic checks off | `ui.js` and `alerts.js` both wrote one summary; `alerts.js` now owns it (J02) |
+| Escape could not close the hourly detail from outside it | `ui.js` called a `WX.conditions.closeDetail` that did not exist (J03) |
+| A saved-place alert with no end time read "Until … 1969" | `new Date(null)` is the epoch; missing expiry is "n/a" (J04) |
+| Each offline install left ~50 storage keys forever | Every receipt was stored under its own key and nothing pruned them (J05) |
+| Cancelling a radar site change left the picker naming an undrawn site | Cancel cleared the transition before its rollback could run (J07) |
+| Radar/GOES failures printed raw HTTP errors inline | Diagnostics now sit behind the existing Details disclosures (J09) |
+| None of the 2026-09 fixes reached users with a saved offline copy | Shell files changed but `SHELL_BUILD` stayed 36 (J10) |
+

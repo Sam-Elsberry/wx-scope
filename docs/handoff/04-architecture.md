@@ -1,0 +1,52 @@
+# §4. Architecture
+
+*Part of the WX-SCOPE handoff docs — see the [index](README.md).*
+
+Load order matters and is enforced by the `<script>` order in `index.html`:
+
+| File | Role |
+| --- | --- |
+| `js/core.js` | `$`, event bus, `WX.state`, localStorage, time-zone formatting, fetch wrappers, data meter + totals + cap, `WX.Poller`, `WX.geo`. |
+| `js/nexrad.js` | WSR-88D site table, nearest-site lookup, `iemId()`. Pure data + maths. |
+| `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
+| `js/conditions.js` | Nearest-station observation, forecast, hourly strip, **and the time zone everything else formats with**. |
+| `js/alerts.js` | api.weather.gov: fetch, list, expiry sweep, offline cache, NEW badges, urgent banner, notifications, watchlist. |
+| `js/mapview.js` | Leaflet lifecycle, NWS warning polygons, storm-motion drawing, OSM town labels. |
+| `js/radar.js` | Products, frame layers, playback, staleness, storm motion, auto-poll, cost estimates. **Largest and trickiest file.** |
+| `js/goes.js` | Independent opt-in GOES overlay: transactional tile admission, recurring view health, age/status, opacity, satellite policy and cost. |
+| `js/ui.js` | Side panel, keyboard table, situation summary, data-cap response, service worker, boot order. |
+
+`ui.js` `boot()` registers cap listeners, calls module `initUI()` methods, then
+calls `WX.initCore()` so the first persisted-cap evaluation cannot be lost.
+**`location.initUI()` must run before `alerts.initUI()`** — the alert cache is
+only valid for a known location.
+Note the consequence: the `location` event fired by restoring a saved location
+at boot happens *before* later modules have subscribed, which is why
+`conditions.initUI()` also reads the cached grid point directly at the end of
+its own setup. If you add a module that cares about the restored location, do
+the same rather than reordering boot.
+
+### Events
+
+Modules never reach into each other; they use `WX.on` / `WX.emit`.
+
+| Event | Fires when |
+| --- | --- |
+| `location` | The location changed, from any source. |
+| `alerts` | The alert list changed **for any reason** — including a cache render at boot, a location change clearing it, and an alert expiring. Carries the **unexpired** subset. |
+| `alerts:checked` | A network check actually succeeded. **This is the one to listen to before spending anything.** |
+| `alerts:new` | Alerts appeared that weren't there last check. |
+| `radar` | `{open: bool}` — radar loaded or unloaded. |
+| `goes` | `{open, band?, satellite?, epoch?}` — the independent GOES overlay committed or closed. |
+| `map` | `{open: bool}` — the persistent location map was created or destroyed. |
+| `map:click` | Leaflet click, payload is the Leaflet event (has `.latlng`). Both location picking and storm motion listen; each checks the other's mode first. |
+| `map:viewchange` | `movestart`/`zoomstart` — fires *before* the view moves, so listeners can drop cached layers before Leaflet asks them for tiles. |
+| `map:viewsettled` | `moveend`/`zoomend`, after the destination zoom is authoritative. Cost/status consumers reprice here, never on the pre-move event. |
+| `timezone` | The location's IANA zone was resolved or cleared. Anything that has already printed a clock must reprint it. |
+| `saved:changed` | The saved-places list changed; the watchlist reprices itself. |
+| `tiles:measured` | A real per-tile byte count arrived; meter and cost ceiling update. |
+| `data:cap` / `data:uncap` | The cap was crossed / cleared. Payload names the scope. |
+| `data:ready` | Core has evaluated persisted usage/cap state; saved pollers wait for this before starting. |
+| `data:updated` | Every meter render: `{capBytes, usedBytes, scope, capHit, reservedBytes}`. The budget panel's remaining/paused lines render from it; emitted after any `data:cap`/`data:uncap` from the same render. |
+| `data:history-clear` / `data:cap-save` | The outcome of a history clear or cap change, including whether it was durably saved. |
+

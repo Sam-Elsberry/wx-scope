@@ -1,3 +1,5 @@
+> **Archived 2026-09-15 — no longer maintained.** Open work moved to GitHub issues (the open K01–K11 findings became issues #1–#11). The handoff docs moved from `HANDOFF.md` to [`docs/handoff/`](../handoff/README.md). Read this file only when an issue points here; line numbers and statuses below are historical.
+
 # WX-SCOPE audit continuation — remediation done, audit still unfinished
 
 The full release audit was stopped before completion on 2026-08-15. Every

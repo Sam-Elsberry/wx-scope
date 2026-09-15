@@ -449,7 +449,7 @@ pages cannot set that forbidden header. Direct browser access preserves the
 copy-and-open/hotspot architecture and is the owner's accepted choice for this
 low-volume personal project. A proxy is deliberately not part of this build; a
 future distribution requiring strict application identity would have to revisit
-that portability tradeoff. See [AUDIT.md](AUDIT.md).
+that portability tradeoff. See [docs/archive/AUDIT.md](docs/archive/AUDIT.md).
 
 ### A trap in the NWS conditions chain
 
@@ -695,15 +695,15 @@ an error.
 
 ## Working on it
 
-**If you are about to change code, read [HANDOFF.md](HANDOFF.md) first.** It
-covers the invariants that keep this correct (especially the rule about
-re-checking state after every `await`), the traps in each upstream feed, and the
-list of bugs already fixed so they don't come back.
+**If you are about to change code, read the [handoff docs](docs/handoff/README.md)
+first.** They cover the invariants that keep this correct (especially the rule
+about re-checking state after every `await`), the traps in each upstream feed,
+and the list of bugs already fixed so they don't come back.
 
-The historical remediation records and remaining provider-owner decisions are
-in [AUDIT.md](AUDIT.md). [FIXLIST.md](FIXLIST.md) is the live issue tracker: the
-per-item status of the 2026-09 H/I/J findings and Q usability work, the
-verification evidence, and the manual checks that remain.
+Bugs, ideas and remaining manual checks are tracked as GitHub issues. The
+historical audit and fix records (A–K series, Q usability work, verification
+evidence and provider-owner decisions) are archived in
+[docs/archive/](docs/archive/).
 
 Serve with `serve.py` (which `run.cmd` and `launch.json` both use), not
 `python -m http.server`. It sends `Cache-Control: no-cache`, a restricted CSP,

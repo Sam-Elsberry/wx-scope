@@ -1,0 +1,155 @@
+# §6. External data sources and their traps
+
+*Part of the WX-SCOPE handoff docs — see the [index](README.md).*
+
+Every one of these cost real debugging time. None is obvious from the docs.
+
+**Iowa Environmental Mesonet (single-site: `N0B`, `N0S`)**
+- Keys sites by the **3-letter** id: `TLX`, not `KTLX` (`WX.nexrad.iemId`
+  strips the prefix). An unknown site returns a **transparent tile, not a 404**
+  — so getting this wrong looks exactly like clear skies.
+- The legacy product codes are **frozen, not dead**. `N0U` (base velocity) and
+  `N0Q` (base reflectivity) still serve images; `TBW/N0U_0.png` was last
+  modified in September 2022 and renders a convincing picture of that day's
+  weather. Live products are `N0B` and `N0S`. There is no current base-velocity
+  feed, which is why velocity is storm-relative only.
+- **There is no scan archive here, and the naming will tell you there is.**
+  `_0` / `-0` looks like an index. It is not. Verified against the live feed:
+  `N0S_1.json` and `N0B_1.json` are 404s, and the tile
+  `ridge::TLX-N0S-1/9/119/205.png` comes back **byte-identical** to `-0` across
+  every tile tested — the same current scan under a different name. (A genuinely
+  unknown product code returns a *different* constant: the transparent tile.) A
+  velocity or single-site loop cannot be built from this endpoint. The RIDGE
+  *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
+  but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
+  different rendering path and a per-frame cost this app can't justify.
+- `KCRI` is deliberately absent from the site table: it is the Radar Operations
+  Center's research testbed, in no public feed, and sits 26 km from downtown
+  Oklahoma City — close enough to win "nearest site" for the whole metro.
+
+**RainViewer (composite reflectivity)**
+- Frame path ids are opaque hexadecimal strings now (historically decimal).
+  `compositeData()` deliberately allows only `/vN/radar/[0-9a-f]+`; do not
+  tighten this back to digits-only or broaden it to arbitrary path text.
+- The tile pyramid stops at zoom 7. `maxNativeZoom: 7` is mandatory; higher just
+  requests tiles that don't exist. Past z7 a *single* tile is stretched across
+  the window, which is why cost estimates must use `tilesForLayer(maxNativeZoom)`
+  and not screen-tile counts.
+- `frame.time` is the **composite generation time**, not a guaranteed valid time
+  for every radar image inside it. RainViewer explicitly says one composite can
+  contain radar images from different times. Captions/readouts call it a
+  generation time, and storm motion labels speed/arrival as approximate and
+  repeats the constituent-time uncertainty. Do not regress to “scan time.”
+- The app requests **512px** tiles with Leaflet's `tileSize` still at 256 (a
+  retina trick for sharper upscaling). Measured: 84–92 KB over active weather,
+  1.1 KB over clear sky, against ~27 KB for the 256px equivalent.
+- Sends `Content-Length` and `cache-control: max-age=172800` on tiles, so its
+  real per-tile size is readable. OpenFreeMap vector resources and **IEM do not
+  expose a dependable encoded size** to ordinary browser JavaScript; those
+  remain honest estimates unless worker/resource timing supplies a real size.
+
+**NASA GIBS / GOES overlay**
+- `goes.js` is independent of radar and opt-in. A replacement is attached at
+  opacity zero and may commit only after the visible tile cycle has at least one
+  success and a 50% success ratio. The previous dated layer stays authoritative
+  until then.
+- Leaflet starts a new `loading` → `load` cycle after every pan/zoom/location
+  move. Health is therefore per cycle, not a one-time admission check. An
+  all-error later view must say no usable tiles loaded; a partial view must name
+  its failed count; a later healthy cycle clears the warning.
+- A candidate is globally owned while pending. Band/satellite supersession,
+  hide, map close and location replacement cancel its verification timer and
+  remove the layer immediately. Waiting five seconds for a stale candidate to
+  time out spends after the user withdrew or changed the request.
+- The displayed satellite stores both the concrete spacecraft and the policy
+  that chose it. A failed refresh restores `displayedSatelliteOverride`; it
+  must not persist an automatically selected East/West as a manual `goesSat`,
+  or later longitude changes stop adapting.
+- Observation age repaints every 15 seconds while open. Loading/failure text
+  appends — never replaces — the previous layer's observed time, age, band and
+  satellite. `WX.goes.summary()` uses the same source-clock correction and
+  provenance as the live status. Stop the ticker on hide/no-layer states.
+
+**api.weather.gov**
+- Returns **HTTP 400** for coordinates outside the US. That is not a bug; say so
+  in the UI.
+- Reaching an observation takes three hops and the middle one is a bear trap:
+  the gridpoint station list is **43 KB** for 56 stations. `?limit=1` returns the
+  same nearest station in 2.5 KB. Both setup hops are cached per location for
+  seven days. Version 3 adds `cachedAt`; station/forecast 404/410 responses
+  invalidate and re-resolve under the up-front remap ceiling. Adding a field
+  without bumping `META_VERSION` still strands old cache shapes.
+- Measured payloads, gzipped, as `Content-Length` reports them: alerts 2.6 KB,
+  forecast 1.3 KB, hourly forecast 4.7 KB. The forecast button used to claim
+  ~7 KB, overstating it fivefold — measure before you quote.
+- `/points` carries `timeZone`. It is the only free source of the location's
+  zone, and it arrives in a response the app was already paying for.
+
+**Clocks, across every feed**
+- `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send
+  it on the wire while `res.headers.get('date')` returns `null` in a browser
+  unless the service explicitly exposes it. IEM's metadata JSON carries
+  `meta.valid` but no server-now value. Do not make mocks more privileged than
+  production: the CORS-filtered path is a first-class regression case.
+- Alerts never substitute `AlertCollection.updated`; it is collection-change
+  time, not response time. Conditions accept explicit device-clock/unverified
+  provenance. Single-site radar refuses imagery without a response-owned source
+  clock; composite history may remain labelled unverified.
+
+**Byte accounting**
+- **No tile or API server here sends `Timing-Allow-Origin`**, so resource timing
+  reports `transferSize: 0` for all of them. Verified.
+- Therefore `arrayBuffer().byteLength` measures the **decompressed** body — 5.3×
+  the wire size for a gzipped NWS response.
+- `Content-Length` *is* CORS-safelisted and readable, and is the encoded length.
+  Use it whenever present. Only chunked responses need a compression estimate.
+  Browser JS still cannot prove whether HTTP cache supplied a cross-origin
+  response, so totals carrying this uncertainty are marked `≈`; caps remain
+  cautious and pre-flight ceilings remain worst-case.
+
+**Nominatim** — absolute aggregate 1 request/second maximum, identifying client,
+visible attribution and cached repeats. Direct public-endpoint traffic is
+disabled in every mode because one browser document cannot enforce a limit
+across tabs and deployed users. Forward and reverse calls still share one
+1.2-second in-document queue and a validated 60-entry cache. Reverse lookup is a
+separate priced button because it discloses precise coordinates. A served build
+must expose an identifying, globally rate-limited, repeat-caching proxy at a
+same-origin **non-root** path such as `/nominatim` and store it with
+`localStorage.setItem('wxscope.geocoderEndpoint', JSON.stringify('/nominatim'))`,
+or define `window.WX_NOMINATIM_ENDPOINT` in a same-origin external configuration
+script. (The production CSP disallows inline bootstrap scripts.) Cross-origin
+configured proxies are rejected for served HTTP(S) builds; `file://` may use an
+explicit HTTPS identifying proxy because it has no same-origin server path.
+Credentials, query/hash-bearing endpoints, the public origin itself and `/` are
+rejected. The browser-side queue is defense in depth, not the deployment-wide
+policy control. Don't make search type-ahead or restore automatic reverse lookup.
+
+**Provider identity/distribution** — OpenFreeMap, OpenMapTiles,
+OpenStreetMap/ODbL, RainViewer and IEM/NWS credits are always visible and linked.
+Leaflet, MapLibre GL, and the Leaflet binding licenses live under `vendor/`.
+OpenFreeMap's public service is keyless and registration-free. RainViewer's free API is personal/educational/
+small-community only; the owner confirmed personal, educational, low-volume
+use. Commercial/high-volume use needs owner-negotiated terms or a replacement.
+NWS requires an application User-Agent, which browser JS cannot set; the owner
+accepted direct browser access to preserve portable copy-and-open/hotspot use.
+Do not add a proxy unless that portability requirement changes, and do not
+pretend the ordinary browser User-Agent provides application identity.
+
+**OpenFreeMap basemap** — MapLibre GL 5.24.0 and the Leaflet binding 0.1.3 are
+vendored because CDN dependencies would break the offline shell. `mapview.js`
+uses a local label-free style and caps the OpenMapTiles source at z8, then
+overzooms it: regional roads and water are enough radar context, while full z11
+vector detail made one view too expensive for hotspot use. The binding's camera
+is one zoom below Leaflet and its vector footprint is 512px; the exact sampled
+means/ceilings and mapping are in §5.10. The current source-z3 ceiling is 640 KB
+because a 535,514-byte compressed tile was observed; using the former flat
+280 KB z8 ceiling underquoted the broadest view. MapLibre worker timing is used
+when available, with a five-second estimate fallback tied to the same request
+occurrence when browsers hide it. Do not change `maxzoom`, adapter bounds, tile
+footprint, or weights independently; remeasure payload and request count first.
+
+**Overpass** — hands out 504s in bursts and takes 4–10 s under load. Three
+mirrors are tried in turn (`OVERPASS_ENDPOINTS`); a failure advances to the next
+rather than asking the same busy server twice, and the chosen index sticks for
+subsequent queries.
+
