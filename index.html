@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#080a0f">
+<meta name="description" content="Low-bandwidth weather alerts and imagery for metered connections.">
+<title>WX-SCOPE</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/wx.css">
+</head>
+<body>
+
+<!-- ============ header ============ -->
+<header class="titlebar">
+  <button class="icon-btn flat" id="sidebarBtn" title="Toggle panel  [" aria-label="Toggle side panel">&#9776;</button>
+  <span class="brand">WX-SCOPE</span>
+  <span class="sep"></span>
+  <span class="coords" id="coordsLabel">No location</span>
+  <button class="btn xs" id="changeLocationBtn" aria-controls="panelLocation">Change location</button>
+
+  <div class="spacer"></div>
+
+  <div class="readout" id="frameReadout" hidden>
+    <span class="readout-k" id="frameReadoutKey">generation</span>
+    <span class="age" id="frameAge"></span>
+  </div>
+  <div class="readout" title="Estimated data used this session">
+    <span class="readout-k">session</span>
+    <b id="dataUsed">0 KB</b>
+  </div>
+  <div class="readout">
+    <span class="dot" id="connDot"></span>
+    <span id="connText" title="Application connection status; weather is checked separately">ready</span>
+  </div>
+  <button class="icon-btn flat" id="summaryBtn" title="Copy a situation summary  S" aria-label="Preview situation summary"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M8 4h12v16H8zM4 8v12"/></svg></button>
+  <button class="icon-btn flat" id="helpBtn" title="Keyboard shortcuts  ?" aria-label="Show keyboard shortcuts">?</button>
+</header>
+
+<div class="workspace">
+
+  <!-- ============ sidebar ============ -->
+  <aside class="sidebar" id="sidebar">
+
+    <!-- location -->
+    <details class="panel" id="panelLocation" open>
+      <summary>
+        <span class="panel-name">Location</span>
+        <span class="tag" id="locSourceTag">unset</span>
+      </summary>
+      <div class="panel-body">
+        <form class="row" id="searchForm">
+          <input type="search" id="searchIn" placeholder="address, city or place" aria-label="search for a place" disabled>
+          <button class="btn xs" id="searchBtn" type="submit" aria-controls="searchResults" aria-expanded="false" disabled>Search unavailable</button>
+        </form>
+        <div class="results" id="searchResults" role="region" aria-label="Place search results" hidden></div>
+
+        <div class="row">
+          <button class="btn xs grow" id="pinBtn" title="Click a point on the map  P">Pick on map</button>
+          <button class="btn xs grow" id="locBtn">Use device location</button>
+        </div>
+
+        <div class="row">
+          <label class="coordinate-field" for="latIn">Latitude<input type="text" id="latIn" placeholder="39.7392" aria-describedby="coordinateHelp" inputmode="decimal"></label>
+          <label class="coordinate-field" for="lonIn">Longitude<input type="text" id="lonIn" placeholder="-104.9903" aria-describedby="coordinateHelp" inputmode="decimal"></label>
+          </div><p class="note" id="coordinateHelp">Decimal degrees, for example 39.7392, -104.9903. Latitude −90 to 90; longitude −180 to 180.</p><div class="row"><button class="btn xs grow" id="locSetBtn">Use this location</button><button class="btn xs" id="locationCancelBtn" hidden>Cancel</button>
+        </div>
+        <p class="note" id="locText" role="status" aria-live="polite" aria-atomic="true">No location set.</p>
+        <button class="btn xs grow" id="nameLocBtn" hidden disabled>name unavailable (proxy required)</button>
+        <p class="note" id="geocodeNote">Search unavailable here. Use device location or coordinates.</p>
+        <details class="settings" id="locationHelp"><summary>Location help</summary><p class="note">Device location asks your browser for permission. Coordinates and saved-place nicknames work locally. Pick on map becomes available after a location opens the map.</p><p class="note">Search sends the words you type; naming sends coordinates only when requested. Search needs a same-origin geocoder proxy that identifies this app, caches repeats and rate-limits requests. Setup for whoever deploys this app: <code>README.md</code> in the app folder, section “Provider and distribution limits”.</p><p class="note" id="geocoderConfigStatus"></p></details>
+
+        <div class="saved-head">
+          <span>SAVED</span>
+          <button class="btn xs" id="saveLocBtn">Save this place</button>
+        </div>
+        <p class="note" id="savedLimit">0 of 8 places saved</p>
+        <div class="saved" id="savedList"></div>
+        <div id="savedUndo" hidden><span id="savedUndoText"></span> <button class="btn xs" id="savedUndoBtn">Undo removal</button></div>
+      </div>
+    </details>
+
+    <!-- alerts -->
+    <details class="panel" id="panelAlerts" open>
+      <summary>
+        <span class="panel-name">Alerts</span>
+        <span class="count" id="alertCount" hidden>0</span>
+        <span class="panel-tools"><button class="btn xs" id="alertsCheckBtn">Check alerts</button></span>
+      </summary>
+      <div class="panel-body">
+        <!-- The list itself is not a live region: its countdowns are rewritten
+             every 30 seconds, which re-announced unchanged warnings all day.
+             Announcements go to the dedicated nodes below and are written only
+             when the alert set, its severity or its provenance changes. -->
+        <div id="alertsList"><p class="hint">Alerts have not been checked yet.</p></div>
+        <p class="sr-only" id="alertsAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p class="note" id="alertsMeta"></p><div class="note" id="alertRequestStatus"></div>
+        <details class="settings" id="alertSettings"><summary>Alert settings <span id="alertSettingsSummary">Auto-check off</span></summary>
+        <label class="check">
+          <input type="checkbox" id="autoToggle">
+          <span>Re-check every</span>
+          <select id="autoInterval" class="wx-select xs" aria-label="alert interval">
+            <option value="5">5m</option>
+            <option value="10" selected>10m</option>
+            <option value="30">30m</option>
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="adaptToggle" checked>
+          <span>Check more often while severe weather is active</span>
+        </label>
+        <p class="note" id="alertPollNote" role="status"></p>
+        <label class="check">
+          <input type="checkbox" id="notifyToggle">
+          <span>Desktop notification on new severe alert</span>
+        </label>
+
+        </details>
+        <div class="saved-head">
+          <span>Saved-place alerts</span>
+        </div>
+        <button class="btn xs grow" id="watchBtn" aria-controls="watchList">Check saved places</button>
+        <button class="btn xs grow" id="watchAddBtn" aria-controls="panelLocation">Add a saved place</button>
+        <div class="watch" id="watchList" hidden></div>
+        <p class="sr-only" id="watchAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p class="note">A one-off look at your saved places without leaving this one.</p>
+      </div>
+    </details>
+
+    <!-- conditions -->
+    <details class="panel" id="panelConditions" open>
+      <summary>
+        <span class="panel-name">Current conditions</span>
+        <span class="panel-tools">
+          <button class="btn xs" id="unitsToggle" title="Switch units">&deg;F</button>
+          <button class="btn xs" id="condBtn" title="Refresh conditions from the nearest station  W" aria-controls="condBody">Refresh conditions</button>
+        </span>
+      </summary>
+      <div class="panel-body">
+        <!-- Computed from the coordinates and the clock, so it appears the
+             moment a location is set, costs nothing, and keeps working with
+             the network down. Outside #condBody on purpose: that element is
+             rewritten wholesale when an observation arrives, and daylight has
+             no reason to wait for one the user may never buy. -->
+        <div class="sun-row" id="sunRow" hidden>
+          <span class="sun-cell"><span class="sun-k">rise</span><b id="sunRise">&mdash;</b></span>
+          <span class="sun-cell"><span class="sun-k">set</span><b id="sunSet">&mdash;</b></span>
+          <span class="sun-state" id="sunState"></span>
+        </div>
+        <p class="note">Nearest NWS station · <span id="condCost">&mdash;</span> per refresh.</p><div id="condBody"><p class="hint">Not checked yet.</p></div>
+        <div class="note" id="condStatus"></div>
+        <p class="sr-only" id="condAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="row">
+          <button class="btn xs grow" id="forecastBtn" aria-controls="forecastBox" hidden>Show forecast</button>
+          <button class="btn xs grow" id="hourlyBtn" aria-controls="hourlyRow" hidden>Show hourly</button>
+        </div>
+        <div class="note" id="forecastStatus" hidden></div>
+        <div class="row"><button class="btn xs grow" id="forecastRefreshBtn" hidden>Refresh forecast</button><button class="btn xs" id="forecastCloseBtn" hidden>Hide forecast</button></div>
+        <div class="forecast" id="forecastBox" hidden></div>
+        <details class="settings" id="conditionsSettings"><summary>Conditions settings</summary>
+        <label class="check">
+          <input type="checkbox" id="condWithAlerts">
+          <span>Refresh whenever alerts are checked</span>
+        </label>
+        
+        </details>
+      </div>
+    </details>
+
+    <!-- data budget -->
+    <details class="panel" id="panelData" open>
+      <summary>
+        <span class="panel-name">Data budget</span>
+        <span class="panel-tools"><button class="btn xs" id="dataResetBtn" title="Zero this window’s session counter; keep daily and monthly history">Reset session</button></span>
+      </summary>
+      <div class="panel-body">
+        <div class="budget"><p class="budget-remaining" id="budgetRemaining">No data cap</p><p class="note" id="budgetPaused"></p>
+          <div class="budget-bar" id="budgetBar" hidden><div class="budget-fill" id="budgetFill"></div></div>
+          <table class="usage-table">
+            <tr><td>session</td><td class="usage-v" id="usageSession">0 KB</td></tr>
+            <tr><td>today</td><td class="usage-v" id="usageToday">0 KB</td></tr>
+            <tr><td>this month</td><td class="usage-v" id="usageMonth">0 KB</td></tr>
+          </table>
+          <div class="budget-line"><span id="dataBreakdown">api 0 KB &middot; tiles 0 KB (0)</span></div>
+          <div class="budget-line"><span id="dataBySource">nothing spent yet</span></div>
+        </div>
+
+        <details class="settings" id="dataDetails"><summary>Data details and maintenance</summary><div class="costs">
+          <div class="costs-head">WHAT THINGS COST FROM HERE</div>
+          <table class="cost-table">
+            <tr><td>check alerts</td><td class="cost-v" id="costAlerts">&mdash;</td></tr>
+            <tr id="costLoadRow"><td>show radar</td><td class="cost-v" id="costLoad">&mdash;</td></tr>
+            <tr id="costGoesRow"><td>show GOES overlay</td><td class="cost-v" id="costGoes">&mdash;</td></tr>
+            <tr id="costPanRow"><td>move this map</td><td class="cost-v" id="costPan">&mdash;</td></tr>
+            <tr id="costLoopRow"><td>fill the loop</td><td class="cost-v" id="costLoop">&mdash;</td></tr>
+            <tr id="costPollRow"><td>new radar frame</td><td class="cost-v" id="costPoll">&mdash;</td></tr>
+            <tr><td>read conditions</td><td class="cost-v" id="costCond">&mdash;</td></tr>
+            <tr><td>place search</td><td class="cost-v" id="costSearch">proxy required</td></tr>
+            <tr><td>name location</td><td class="cost-v" id="costName">proxy required</td></tr>
+            <tr><td>check watchlist</td><td class="cost-v" id="costWatch">&mdash;</td></tr>
+          </table>
+          <p class="note">Worst case for the current window and zoom, so the real figure usually comes in
+            under it. Revisiting a tile you already loaded is free — the second pass of a loop costs
+             nothing, and moving the map is what makes it cost again.</p>
+          <p class="note">Usage totals are estimates when browser privacy rules hide transfer size or whether
+            HTTP cache answered a request; ≈ marks those totals. Caps use the cautious estimate. Up-front
+            action quotes above remain worst-case ceilings and are never reduced by cache uncertainty.</p>
+        </div>
+
+        <div class="row">
+          <label class="row-k" for="dataCap">cap</label>
+          <select id="dataCap" class="wx-select grow">
+            <option value="0">no cap</option>
+            <option value="2">2 MB</option>
+            <option value="5">5 MB</option>
+            <option value="10">10 MB</option>
+            <option value="25">25 MB</option>
+            <option value="50">50 MB</option>
+            <option value="100">100 MB</option>
+          </select>
+          <select id="dataCapScope" class="wx-select xs" aria-label="what the cap applies to">
+            <option value="session">session</option>
+            <option value="today">today</option>
+          </select>
+        </div>
+        <p class="note" id="capNote" role="status">Auto-polling stops if the cap is reached. Manual actions still work.</p>
+
+        <label class="check">
+          <input type="checkbox" id="measureToggle">
+          <span>Measure real tile sizes</span>
+        </label>
+        <p class="note" id="measureNote"></p>
+        <p class="note">Samples up to three supported raster tiles once ever. OpenFreeMap vectors and
+          IEM stay on built-in averages when browser timing hides their encoded size. Each probe is a
+          second request that may or may not be answered from cache, so it is charged to the totals as
+          an estimate — the cost of measuring is counted separately from what it measures.</p>
+
+        <p class="note">Reset session only clears this window’s meter. Clear history removes shared daily and monthly totals. Clearing the active cap resumes eligible automatic checks.</p><button class="btn xs grow" id="dataClearBtn">Clear daily and monthly history</button></details>
+      </div>
+    </details>
+
+    <div class="sidebar-foot">
+      <button class="btn xs update-btn" id="updateBtn" hidden>Update ready &mdash; reload</button>
+      <button class="btn xs" id="offlineBtn" hidden>Save offline copy (~2.5 MB)</button>
+      <span><a href="https://www.weather.gov/" target="_blank" rel="noopener">NWS</a> &middot;
+        <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> &middot;
+        <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM</a> &middot;
+        <a href="https://www.earthdata.nasa.gov/" target="_blank" rel="noopener">NASA GIBS</a> &middot;
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM/ODbL</a> &middot;
+        <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></span>
+      <span><a href="vendor/leaflet-LICENSE.txt">Leaflet</a> &middot;
+        <a href="vendor/maplibre-gl-LICENSE.txt">MapLibre GL</a> &middot;
+        <a href="vendor/leaflet-maplibre-gl-LICENSE.txt">Leaflet binding licenses</a></span>
+      <span id="offlineTag" role="status" hidden>offline shell ready</span>
+    </div>
+  </aside>
+
+  <!-- ============ map ============ -->
+  <main class="stage">
+    <div id="map" role="region" tabindex="0" aria-label="Interactive weather map"
+      aria-describedby="mapInstructions"></div>
+    <p class="sr-only" id="mapInstructions">Use plus and minus to zoom, C to recenter, P then click to set a location, and M to measure storm motion. Radar time is shown in the timeline. Map layers, including the optional GOES overlay, are in the Layers menu at the lower left.</p>
+    <div class="provider-attribution" id="providerAttribution" aria-label="Map and weather data attribution" hidden>
+      Map <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>
+      &middot; &copy; <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>
+      &middot; data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors (ODbL)</a>
+      &middot; Weather by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>
+      &middot; <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM/NWS</a>
+      &middot; Satellite <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a>/<a href="https://www.star.nesdis.noaa.gov/goes/" target="_blank" rel="noopener">NOAA GOES</a>
+    </div>
+
+    <!-- Visual only. Its text carries a cache age that ticks every 30 seconds,
+         so leaving role="alert" on it meant a severe-weather interruption
+         twice a minute for hours. The assertive announcement lives in
+         #urgentAnnounce and changes only when the warning does. -->
+    <div class="urgent" id="urgentBanner" hidden></div>
+    <p class="sr-only" id="urgentAnnounce" role="alert" aria-atomic="true"></p>
+
+    <div class="pin-hint" id="pinHint" hidden>
+      Click the map to use a new location. <button class="btn xs" id="pickCancelBtn">Cancel picking</button>
+    </div>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <!-- A refused wide basemap view used to leave only the near-black Leaflet
+         background. Keep the data gate, but make its reason and explicit
+         one-view action visible without requiring discovery of Layers first. -->
+    <div class="map-surface-notice" id="basemapGate" role="group"
+         aria-labelledby="basemapGateTitle" aria-describedby="basemapGateDetail" hidden>
+      <b id="basemapGateTitle">Street map paused</b>
+      <span id="basemapGateDetail"></span>
+      <span class="map-surface-actions">
+        <button class="btn xs" id="basemapGateLoadBtn" aria-controls="map" hidden>Load this view</button>
+        <button class="btn xs" id="basemapGateZoomInBtn" aria-controls="map" hidden>Zoom in · less data</button>
+      </span>
+    </div>
+    <p class="sr-only" id="basemapAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
+    <div class="stage-empty" id="mapEmpty">
+      <div class="empty-art">◎</div>
+      <p class="empty-lead">Choose a location to open the weather map.</p>
+      <p class="empty-copy" id="emptyLocationCopy">Use device location or enter coordinates. Search is unavailable here.</p>
+      <button class="btn primary" id="emptyGpsBtn">Use device location</button>
+      <button class="btn primary" id="loadRadarBtn">Enter coordinates</button>
+      <p class="empty-note" id="emptyNote">Radar and GOES stay off until you choose to show them.</p>
+      <span id="priceValue" hidden>&mdash;</span>
+      <span id="priceDetail" hidden></span>
+    </div>
+
+    <div class="weather-start" id="weatherStart" hidden><b id="weatherStartLabel">Weather not checked for this place</b><div class="row"><button class="btn xs" id="startAlertsBtn">Check alerts</button><button class="btn xs" id="startRadarBtn">Show radar</button></div></div>
+    <div class="layer-status-strip" id="layerStatusStrip" hidden><button class="layer-status" id="radarMapStatus" aria-controls="layersMenu">Radar off</button><button class="layer-status" id="goesMapStatus" aria-controls="layersMenu">Satellite clouds off</button></div>
+    <!-- The familiar map-corner layer control keeps visibility choices beside
+         the map they affect. Radar and GOES remain independent opt-ins. -->
+    <div class="layers-control" id="layersControl" hidden>
+      <div class="layers-menu" id="layersMenu" role="dialog" aria-modal="false"
+           aria-labelledby="layersMenuTitle" hidden>
+        <div class="layers-menu-head">
+          <span>
+            <b id="layersMenuTitle">Map layers</b>
+            <small>Choose what appears on the map</small>
+          </span>
+          <button class="icon-btn flat" id="layersMenuCloseBtn" aria-label="Close map layers">&#10005;</button>
+        </div>
+        <div class="layers-menu-body">
+          <section class="layers-section" aria-labelledby="baseLayersTitle">
+            <h2 class="layers-section-title" id="baseLayersTitle">BASE MAP</h2>
+            <div class="layer-card layer-card-compact">
+              <label class="check layers-primary-switch">
+                <input type="checkbox" id="basemapToggle" checked>
+                <span>
+                  <span class="layer-title-row">
+                    <b class="layer-title">Street map</b>
+                    <span class="tag" id="basemapStateTag">on</span>
+                  </span>
+                  <small class="layer-sub">Roads, boundaries and places</small>
+                </span>
+              </label>
+              <button class="btn xs grow" id="basemapLoadBtn" aria-controls="map" hidden>Load street map here</button>
+              <p class="note" id="basemapStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+              <label class="check">
+                <input type="checkbox" id="labelsToggle">
+                <span>Extra town names (zoom 11+)</span>
+              </label>
+              <p class="note" id="labelsStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+            </div>
+          </section>
+
+          <section class="layers-section" aria-labelledby="weatherLayersTitle">
+            <h2 class="layers-section-title" id="weatherLayersTitle">WEATHER</h2>
+            <section class="layer-card" aria-labelledby="radarLayerTitle">
+              <div class="layer-card-head">
+                <span>
+                  <span class="layer-title-row">
+                    <b class="layer-title" id="radarLayerTitle">Radar</b>
+                    <span class="tag" id="radarStateTag">radar off</span>
+                  </span>
+                  <span class="layer-sub">Precipitation and storm motion</span>
+                </span>
+                <button class="btn xs layer-action" id="radarToggleBtn" aria-pressed="false">Show radar</button>
+              </div>
+              <p class="note action-cost" id="radarActionCost"></p><p class="note warn-note" id="radarFailureText" role="status" hidden></p><details class="note" id="radarFailureDetails" hidden><summary>Details</summary><p id="radarFailureDetailText"></p></details><button class="btn xs" id="radarRefreshBtn" hidden>Refresh radar</button><button class="btn xs" id="radarCancelBtn" hidden>Cancel radar load</button>
+              <div class="seg" id="prodToggle" role="group" aria-label="Radar product">
+                <button id="prodReflBtn" class="active" aria-pressed="true" title="National composite reflectivity  1">Composite</button>
+                <button id="prodSiteBtn" aria-pressed="false" title="Single-site base reflectivity, sharper up close  2">Single-site</button>
+                <button id="prodVelBtn" aria-pressed="false" title="Storm-relative velocity  3">Velocity</button>
+              </div>
+              <p class="note" id="radarProductHelp">Composite: broad precipitation overview. Single-site: one radar station. Velocity: wind toward or away from the radar.</p>
+              <div class="row" id="siteRow" hidden>
+                <label class="row-k" for="siteSelect">site</label>
+                <select id="siteSelect" class="wx-select grow"></select>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="legendToggle" checked>
+                <span>Show radar colour key</span>
+              </label>
+          <details class="layer-more layers-advanced settings" id="radarSettings">
+            <summary>Radar settings</summary>
+            <div class="layer-more-body">
+              <label class="check">
+                <input type="checkbox" id="radarAutoToggle">
+                <span>Refresh radar every</span>
+                <select id="radarAutoInterval" class="wx-select xs" aria-label="imagery refresh interval">
+                  <option value="60">1m</option>
+                  <option value="120" selected>2m</option>
+                  <option value="300">5m</option>
+                  <option value="600">10m</option>
+                </select>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="radarAdaptToggle" checked>
+                <span>Refresh faster during severe weather</span>
+              </label>
+              <p class="note" id="radarPollNote" role="status"></p>
+
+              <div class="row">
+                <label class="row-k wide" for="opacityRange">opacity</label>
+                <input type="range" id="opacityRange" min="20" max="100" step="5" value="65"
+                       class="grow" aria-label="imagery layer opacity">
+                <span class="row-v" id="opacityValue">65%</span>
+              </div>
+
+              <details class="layer-about" id="layerAboutDetails" hidden>
+                <summary id="layerAboutSummary">About this radar layer</summary>
+                <p class="note" id="layerAbout"></p>
+              </details>
+            </div>
+          </details>
+            </section>
+
+            <section class="layer-card" aria-labelledby="goesLayerTitle">
+              <div class="layer-card-head">
+                <span>
+                  <b class="layer-title" id="goesLayerTitle">Satellite clouds (GOES)</b>
+                  <span class="layer-sub">Satellite imagery beneath radar</span>
+                </span>
+                <label class="check compact overlay-switch">
+                  <input type="checkbox" id="goesOverlayToggle" aria-controls="goesOverlayOptions">
+                  <span>Show</span>
+                </label>
+              </div>
+              <p class="note action-cost" id="goesActionCost"></p><button class="btn xs" id="goesCancelBtn" hidden>Cancel cloud load</button>
+              <div class="layer-options" id="goesOverlayOptions" hidden>
+                <div class="seg" id="prodSatToggle" role="group" aria-label="GOES overlay band">
+                  <button id="prodSatBtn" aria-pressed="false" title="GOES band 2 red visible: reflected sunlight, black at night  4">Visible</button>
+                  <button id="prodSatIrBtn" class="active" aria-pressed="true" title="GOES clean infrared, band 13: cloud-top temperature, day or night  5">Infrared</button>
+                </div>
+                <div class="row" id="goesRow">
+                  <label class="row-k wide" for="goesSelect">satellite</label>
+                  <select id="goesSelect" class="wx-select grow" title="Which satellite sees this location most squarely">
+                    <option value="auto">Automatic · East/West for this location</option>
+                    <option value="east">GOES-East &middot; Americas, Atlantic</option>
+                    <option value="west">GOES-West &middot; Pacific, western US</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label class="row-k wide" for="goesOpacityRange">opacity</label>
+                  <input type="range" id="goesOpacityRange" min="15" max="80" step="5" value="45"
+                         class="grow" aria-label="GOES cloud overlay opacity">
+                  <span class="row-v" id="goesOpacityValue">45%</span>
+                </div>
+                <button class="btn xs grow" id="goesRefreshBtn">Refresh satellite</button>
+              </div>
+              <p class="note overlay-status" id="goesStatus">
+                Off by default. Turn it on to add the latest cloud image beneath radar.
+              </p><p class="sr-only" id="goesAnnouncements" role="status" aria-live="polite" aria-atomic="true"></p><details class="note" id="goesFailureDetails" hidden><summary>Details</summary><p id="goesFailureDetailText"></p></details>
+            </section>
+          </section>
+
+
+        </div>
+      </div>
+      <button class="layers-menu-button" id="layersMenuBtn" aria-haspopup="dialog"
+              aria-controls="layersMenu" aria-expanded="false">
+        <svg class="layers-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3 2.5 8 12 13 21.5 8 12 3Z"></path>
+          <path d="m4.5 12 7.5 4 7.5-4M4.5 16l7.5 4 7.5-4"></path>
+        </svg>
+        <span>Layers</span>
+      </button>
+    </div>
+
+    <!-- Radar owns the single map legend. GOES describes its greyscale cloud
+         signal in the layer menu so it cannot be mistaken for rain. -->
+    <div class="legend" id="legend" hidden>
+      <div class="legend-title" id="legendTitle"></div>
+      <div class="legend-scale" id="legendScale"></div>
+      <div class="legend-ends" id="legendEnds"><span id="legendLo"></span><span id="legendHi"></span></div>
+      <p class="legend-note" id="legendNote" hidden></p>
+    </div>
+
+    <div class="mapctl" id="mapCtl" hidden>
+       <button class="icon-btn" id="zoomInBtn" title="Zoom in  +" aria-label="Zoom in">+</button>
+       <button class="icon-btn" id="zoomOutBtn" title="Zoom out  &minus;" aria-label="Zoom out">&minus;</button>
+       <button class="icon-btn" id="recenterBtn" title="Recentre  C" aria-label="Recenter map on location">&#9678;</button>
+       <button class="icon-btn" id="refreshBtn" title="Refresh visible weather layers  F5" aria-label="Refresh visible weather layers" disabled>&#10227;</button>
+    </div>
+  </main>
+</div>
+
+<!-- ============ hourly strip ============ -->
+<section class="hourly-row" id="hourlyRow" hidden>
+  <div class="hourly-heading"><b>Hourly forecast</b><span class="note">Chance of precipitation</span><div class="note" id="hourlyStatus"></div><button class="btn xs" id="hourlyRefreshBtn">Refresh hourly</button></div>
+  <div class="hourly-cells" id="hourlyCells"></div>
+  <button class="icon-btn flat" id="hourlyCloseBtn" title="Hide the hourly strip" aria-label="Hide hourly forecast">&#10005;</button>
+</section>
+
+<section class="hourly-detail" id="hourlyDetail" tabindex="-1" aria-label="Hourly forecast details" hidden><div id="hourlyDetailBody"></div><button class="btn xs" id="hourlyDetailCloseBtn">Close hour details</button></section>
+<!-- ============ timeline ============ -->
+<footer class="timeline">
+  <button class="icon-btn flat" id="histPrevBtn" title="Previous frame  &larr;" aria-label="Previous imagery frame" disabled>&#9664;</button>
+  <button class="icon-btn flat" id="histPlayBtn" title="Play loop  Space" aria-label="Play imagery loop" disabled>&#9654;</button>
+  <button class="icon-btn flat" id="histNextBtn" title="Next frame  &rarr;" aria-label="Next imagery frame" disabled>&#9654;|</button>
+  <span class="tl-cost" id="loopCost" hidden></span>
+  <!-- The ticks under the scrubber say which frames are already paid for. They
+       are decoration in the accessibility sense — the slider's aria-valuetext
+       carries the frame identity, and the DATA panel carries the price — but
+       they turn "filling the loop costs 1.2 MB" into something you can see at
+       a glance while scrubbing. -->
+  <div class="tl-scrub">
+    <input type="range" id="histSlider" min="0" max="0" step="1" value="0" aria-label="imagery frame history"
+           aria-valuetext="No imagery history frame" disabled>
+    <div class="tl-ticks" id="histTicks" aria-hidden="true"></div>
+  </div>
+  <span class="tl-time" id="histTime">&mdash;</span><span id="historyState"></span><button class="btn xs" id="latestFrameBtn" disabled>Latest available</button>
+  <details class="timeline-tools"><summary>Playback and motion</summary><div>              <div class="row">
+                <label class="row-k wide" for="loopLenSelect">loop</label>
+                <select id="loopLenSelect" class="wx-select grow" title="How many recent frames the loop plays">
+                  <option value="4">last 4 frames</option>
+                  <option value="8">last 8 frames</option>
+                  <option value="0">every frame</option>
+                </select>
+              </div><p class="note" id="loopRange"></p><p class="note" id="frameCacheHelp">Filled marks are cached; hollow marks may need a download. Previewing a time is free.</p>              <button class="btn xs grow" id="motionBtn" title="Measure a cell's speed and heading  M" disabled>
+                Measure storm motion
+              </button>
+              <p class="note" id="motionOut"></p><button class="btn xs" id="motionCancelBtn" hidden>Cancel measuring</button></div></details>
+  <span class="sr-only" id="radarFrameAnnounce" role="status" aria-live="polite" aria-atomic="true"></span>
+  <span class="sep"></span>
+  <span class="tl-caption" id="captionText">radar off</span>
+</footer>
+
+<dialog id="summaryDialog" class="dialog summary-dialog" aria-labelledby="summaryTitle"><h2 id="summaryTitle">Situation summary</h2><p class="note" id="summaryStatus">Select or copy this text. No download is needed.</p><textarea id="summaryText" readonly aria-label="Situation summary text"></textarea><div class="row"><button class="btn" id="summaryCopyBtn">Copy</button><button class="btn" id="summarySaveBtn">Save text</button><button class="btn" id="summaryCloseBtn">Close</button></div></dialog>
+<dialog id="savedDialog" class="dialog" aria-labelledby="savedDialogTitle"><h2 id="savedDialogTitle">Save place</h2><label for="savedNameIn">Local nickname</label><input id="savedNameIn" maxlength="160" type="text"><div id="savedReplace" hidden><label for="savedReplaceSelect">Eight places are saved. Choose one to replace</label><select class="wx-select" id="savedReplaceSelect"></select></div><p class="note" id="savedDialogStatus" role="status"></p><div class="row"><button class="btn" id="savedConfirmBtn">Save place</button><button class="btn" id="savedCancelBtn">Cancel</button></div></dialog>
+<dialog id="watchDetailDialog" class="dialog" aria-labelledby="watchDetailTitle"><h2 id="watchDetailTitle">Saved-place alerts</h2><div id="watchDetailBody"></div><div class="row"><button class="btn" id="watchViewBtn">View this location</button><button class="btn" id="watchDetailCloseBtn">Close</button></div></dialog>
+<!-- ============ shortcuts ============ -->
+<dialog id="helpDialog" class="dialog" aria-labelledby="helpDialogTitle">
+  <h2 id="helpDialogTitle">Keyboard shortcuts</h2>
+  <table class="keys"><tbody id="keysBody"></tbody></table>
+  <button class="btn" id="helpCloseBtn">Close</button>
+</dialog>
+
+<script defer src="vendor/leaflet.js"></script>
+<script defer src="vendor/maplibre-gl.js"></script>
+<script defer src="vendor/leaflet-maplibre-gl.js"></script>
+<script defer src="js/core.js"></script>
+<script defer src="js/nexrad.js"></script>
+<script defer src="js/location.js"></script>
+<script defer src="js/conditions.js"></script>
+<script defer src="js/alerts.js"></script>
+<script defer src="js/mapview.js"></script>
+<script defer src="js/radar.js"></script>
+<script defer src="js/goes.js"></script>
+<script defer src="js/ui.js"></script>
+</body>
+</html>

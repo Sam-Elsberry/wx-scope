@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="color-scheme" content="dark">
+<title>WX-SCOPE — self test</title>
+<link rel="stylesheet" id="selftestStylesheet">
+<style>
+  /* Uses the app's own tokens, so a palette change shows up here too rather
+     than leaving this page silently unstyled. */
+  body{display:block;overflow:auto;padding:26px 30px;}
+  h1{font-size:13px;font-weight:700;letter-spacing:.16em;color:var(--text);margin:0 0 6px;}
+  .lead{font-size:12.5px;color:var(--text-2);max-width:82ch;margin:0 0 22px;line-height:1.65;}
+  .lead code{font-family:var(--mono);font-size:11.5px;color:var(--text);}
+  .group{margin:22px 0 0;}
+  .group h2{font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--text-3);margin:0 0 8px;}
+  .case{display:flex;gap:10px;padding:3px 0;font-size:12.5px;align-items:baseline;}
+  .mark{flex:none;width:15px;}
+  .ok .mark{color:var(--green);}
+  .bad .mark{color:var(--red);}
+  .skip .mark{color:var(--text-3);}
+  .case .what{flex:1;min-width:0;color:var(--text-2);}
+  .bad .what{color:var(--text);font-weight:600;}
+  .why{color:var(--red);font-size:12px;padding-left:25px;white-space:pre-wrap;
+    font-family:var(--mono);line-height:1.6;}
+  .tally{margin:24px 0 0;padding:13px 15px;border:1px solid var(--line);
+    border-radius:var(--r-card);background:var(--surface-2);font-size:13px;}
+  .tally.pass{border-color:var(--green);color:var(--green);}
+  .tally.fail{border-color:var(--red);color:var(--red);}
+</style>
+</head>
+<body>
+
+<h1>WX-SCOPE SELF TEST</h1>
+<p class="lead">
+  Not a substitute for testing against the live app — the interesting failures in this codebase are all
+  third-party feed behaviour, and those are still checked by hand (see HANDOFF.md §8). This covers the two
+  things that <em>can</em> be checked mechanically and were previously done by eye: the pure functions, and
+  whether every <code>$('…')</code> in the JS resolves against the real markup. Nothing here touches the
+  network or costs a byte. Serve the folder (<code>serve.py</code>) rather than opening this over
+  <code>file://</code>, or the source files cannot be read.
+</p>
+
+<div id="out"></div>
+<div class="tally" id="tally">running…</div>
+
+<!-- A cache-busting query is not enough when an already-controlling legacy
+     worker ignores search strings. Update and verify the worker first, then
+     create every executable dependency with a unique URL. If activation cannot
+     be established, stop once with a stale-controller diagnostic rather than
+     presenting dozens of misleading source failures. -->
+<script id="selftestBootstrap">
+(function () {
+  'use strict';
+  const EXPECTED_SHELL_BUILD = 38;
+  const MODULES = ['core', 'nexrad', 'location', 'conditions', 'alerts', 'mapview', 'radar', 'goes']
+    .map(name => 'js/' + name + '.js');
+  const nonce = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+
+  function currentWorkerStatus(worker, timeoutMs) {
+    return new Promise(resolve => {
+      if (!worker || typeof MessageChannel === 'undefined') { resolve(null); return; }
+      const channel = new MessageChannel();
+      let settled = false;
+      const container = navigator.serviceWorker;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        container.removeEventListener('controllerchange', changed);
+        resolve(value || null);
+      };
+      const changed = () => finish(null);
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      container.addEventListener('controllerchange', changed);
+      channel.port1.onmessage = event => finish(event.data);
+      try { worker.postMessage({ type: 'VERIFY_SHELL' }, [channel.port2]); }
+      catch (e) { finish(null); }
+    });
+  }
+
+  async function ensureCurrentWorker() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    const registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    if (registration && typeof registration.update === 'function') await registration.update();
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const controller = navigator.serviceWorker.controller;
+      const status = await currentWorkerStatus(controller, 1500);
+      if (controller === navigator.serviceWorker.controller && status && status.protocol === 2 &&
+          typeof status.version === 'string' &&
+          status.version.endsWith('-v' + EXPECTED_SHELL_BUILD)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error('the current service worker did not activate and take control');
+  }
+
+  function loadStylesheet() {
+    return new Promise((resolve, reject) => {
+      const link = document.getElementById('selftestStylesheet');
+      link.onload = resolve;
+      link.onerror = () => reject(new Error('could not load the current stylesheet'));
+      link.href = 'css/wx.css?selftest=' + nonce;
+    });
+  }
+
+  function loadScript(file, index) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = file + '?selftest=' + nonce + '-' + index;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('could not load the current ' + file));
+      document.head.appendChild(script);
+    });
+  }
+
+  window.__wxSelftestFail = error => {
+    const out = document.getElementById('out');
+    out.textContent = '';
+    const group = document.createElement('div');
+    group.className = 'group';
+    const heading = document.createElement('h2');
+    heading.textContent = 'HARNESS';
+    const row = document.createElement('div');
+    row.className = 'case bad';
+    row.textContent = '✕ stale service-worker controller — self-test stopped: ' +
+      (error && error.message ? error.message : String(error));
+    group.appendChild(heading);
+    group.appendChild(row);
+    out.appendChild(group);
+    const tally = document.getElementById('tally');
+    tally.className = 'tally fail';
+    tally.textContent = '1 failed — stale-controller diagnostic';
+  };
+
+  window.__wxSelftestBoot = (async () => {
+    await ensureCurrentWorker();
+    await loadStylesheet();
+    for (let i = 0; i < MODULES.length; i++) await loadScript(MODULES[i], i);
+  })();
+})();
+</script>
+<script>
+window.__runWxSelftest = function () {
+  'use strict';
+
+  const out = document.getElementById('out');
+  let pass = 0, fail = 0, skip = 0;
+  let group = null;
+
+  function heading(name) {
+    group = document.createElement('div');
+    group.className = 'group';
+    group.innerHTML = '<h2>' + name + '</h2>';
+    out.appendChild(group);
+  }
+
+  function record(state, what, why) {
+    const row = document.createElement('div');
+    row.className = 'case ' + state;
+    row.innerHTML = '<span class="mark">' +
+      (state === 'ok' ? '✓' : state === 'bad' ? '✕' : '–') +
+      '</span><span class="what"></span>';
+    row.querySelector('.what').textContent = what;
+    group.appendChild(row);
+    if (why) {
+      const w = document.createElement('div');
+      w.className = 'why';
+      w.textContent = why;
+      group.appendChild(w);
+    }
+    if (state === 'ok') pass++; else if (state === 'bad') fail++; else skip++;
+  }
+
+  function test(what, fn) {
+    try {
+      const why = fn();
+      record(why ? 'bad' : 'ok', what, why || '');
+    } catch (e) {
+      record('bad', what, e && e.stack ? e.stack : String(e));
+    }
+  }
+
+  const eq = (got, want, label) =>
+    got === want ? null : (label || '') + 'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want);
+  const near = (got, want, tol, label) =>
+    Math.abs(got - want) <= tol ? null
+      : (label || '') + 'got ' + got + ', wanted ' + want + ' ±' + tol;
+  function contrastRatio(a, b) {
+    const lum = hex => {
+      const n = parseInt(hex.slice(1), 16);
+      const parts = [n >> 16, (n >> 8) & 255, n & 255].map(v => {
+        v /= 255;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      });
+      return parts[0] * 0.2126 + parts[1] * 0.7152 + parts[2] * 0.0722;
+    };
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+
+  /* ================= formatting ================= */
+  heading('FORMATTING');
+
+  test('fmtBytes switches to MB at 1024 KB', () =>
+    eq(WX.fmtBytes(1023 * 1024), '1023.0 KB') || eq(WX.fmtBytes(1024 * 1024), '1.00 MB'));
+
+  test('fmtBytes renders a small body in KB', () => eq(WX.fmtBytes(2560), '2.5 KB'));
+
+  test('fmtAge: seconds, minutes, hours', () =>
+    eq(WX.fmtAge(45), '45s') || eq(WX.fmtAge(600), '10m') || eq(WX.fmtAge(3900), '1h 5m'));
+
+  test('fmtAge never reports a negative age', () => eq(WX.fmtAge(-5), '0s'));
+
+  // The <\/script> escapes are load-bearing: an unescaped closing tag inside a
+  // string still ends the script element, which is a very confusing way to
+  // discover that the HTML parser does not know about JavaScript strings.
+  test('escapeHtml neutralises a script tag', () =>
+    eq(WX.escapeHtml('<script>x&"y"<\/script>'),
+      '&lt;script&gt;x&amp;&quot;y&quot;&lt;\/script&gt;'));
+
+  test('escapeHtml turns null into an empty string', () => eq(WX.escapeHtml(null), ''));
+
+  /* ================= time zones ================= */
+  heading('TIME ZONES');
+
+  test('a set zone changes the printed hour', () => {
+    // 2026-08-12T18:00:00Z is 13:00 in Chicago and 11:00 in Los Angeles.
+    const t = Date.UTC(2026, 7, 12, 18, 0, 0) / 1000;
+    WX.setTimeZone('America/Chicago');
+    const chi = WX.clockOf(t);
+    WX.setTimeZone('America/Los_Angeles');
+    const la = WX.clockOf(t);
+    WX.setTimeZone(null);
+    if (chi === la) return 'both zones printed "' + chi + '" — the zone is being ignored';
+    if (!/1?1:00/.test(la) || !/1:00/.test(chi)) return 'unexpected renderings: ' + chi + ' / ' + la;
+    return null;
+  });
+
+  test('timeOf carries a zone suffix', () => {
+    WX.setTimeZone('America/Chicago');
+    const s = WX.timeOf(Date.UTC(2026, 7, 12, 18, 0, 0) / 1000);
+    WX.setTimeZone(null);
+    return /[A-Z]{2,5}$|GMT|UTC/.test(s) ? null : 'no zone name in "' + s + '"';
+  });
+
+  test('stampOf names the weekday when it is not today', () => {
+    const soon = new Date(Date.now() + 36 * 3600 * 1000);
+    const s = WX.stampOf(soon);
+    return /Mon|Tue|Wed|Thu|Fri|Sat|Sun/.test(s) ? null : 'no weekday in "' + s + '"';
+  });
+
+  test('stampOf omits the weekday for today', () => {
+    const s = WX.stampOf(new Date());
+    return /Mon|Tue|Wed|Thu|Fri|Sat|Sun/.test(s) ? 'weekday present in "' + s + '"' : null;
+  });
+
+  test('stampOf survives a malformed timestamp', () => eq(WX.stampOf('not a date'), 'n/a'));
+
+  test('an unsupported time zone degrades to the machine zone', () => {
+    WX.setTimeZone('Not/AZone');
+    const got = WX.getTimeZone();
+    WX.setTimeZone(null);
+    return eq(got, null);
+  });
+
+  /* ================= geometry ================= */
+  heading('GEOMETRY');
+
+  // 157 km great-circle, not the ~168 km of road between them — this measures
+  // the line a storm travels, not the turnpike.
+  test('distKm: Oklahoma City to Tulsa is ~157 km', () =>
+    near(WX.geo.distKm(35.4676, -97.5164, 36.1540, -95.9928), 157, 3));
+
+  test('distKm is zero for the same point', () =>
+    near(WX.geo.distKm(35, -97, 35, -97), 0, 1e-9));
+
+  test('offsetKm points east and north correctly', () => {
+    const d = WX.geo.offsetKm(35, -97, 36, -96);
+    return (d.x > 0 ? null : 'x should be positive going east, got ' + d.x) ||
+      (d.y > 0 ? null : 'y should be positive going north, got ' + d.y) ||
+      near(d.y, 111.2, 1.5, 'one degree of latitude: ');
+  });
+
+  test('movedBy inverts offsetKm', () => {
+    const a = { lat: 35.4676, lon: -97.5164 };
+    const b = { lat: 36.1540, lon: -95.9928 };
+    const d = WX.geo.offsetKm(a.lat, a.lon, b.lat, b.lon);
+    const back = WX.geo.movedBy(a.lat, a.lon, d.x, d.y);
+    return near(back.lat, b.lat, 0.01, 'lat: ') || near(back.lon, b.lon, 0.01, 'lon: ');
+  });
+
+  test('bearingOf names the eight principal directions', () =>
+    eq(WX.geo.bearingOf(0, 1), 'N') || eq(WX.geo.bearingOf(1, 0), 'E') ||
+    eq(WX.geo.bearingOf(0, -1), 'S') || eq(WX.geo.bearingOf(-1, 0), 'W') ||
+    eq(WX.geo.bearingOf(1, 1), 'NE') || eq(WX.geo.bearingOf(-1, -1), 'SW'));
+
+  test('repeated-world longitudes wrap into the canonical range', () =>
+    near(WX.test.normaliseLongitude(-456.5), -96.5, 1e-9) ||
+    near(WX.test.normaliseLongitude(263.5), -96.5, 1e-9));
+
+  test('MultiPolygon members stay separate rather than becoming holes', () => {
+    const square = x => [[[x, 35], [x + 1, 35], [x + 1, 36], [x, 35]]];
+    const rings = WX.test.ringsFromGeometry({ type: 'MultiPolygon', coordinates: [square(-98), square(-96)] });
+    return rings.length === 2 && rings[0].length === 1 && rings[1].length === 1
+      ? null : 'unexpected nesting: ' + JSON.stringify(rings);
+  });
+
+  /* ================= NEXRAD table ================= */
+  heading('NEXRAD SITES');
+
+  test('iemId strips the country prefix', () =>
+    eq(WX.nexrad.iemId('KTLX'), 'TLX') || eq(WX.nexrad.iemId('PABC'), 'ABC') ||
+    eq(WX.nexrad.iemId('TJUA'), 'JUA'));
+
+  test('nearest site to Oklahoma City is KTLX', () =>
+    eq(WX.nexrad.nearest(35.4676, -97.5164, 1)[0].site, 'KTLX'));
+
+  test('KCRI is absent — it is a testbed on no public feed', () =>
+    WX.nexrad.sites.some(s => s[0] === 'KCRI') ? 'KCRI is back in the table' : null);
+
+  test('nearest returns sites in ascending distance', () => {
+    const list = WX.nexrad.nearest(35.4676, -97.5164, 6);
+    for (let i = 1; i < list.length; i++) {
+      if (list[i].distKm < list[i - 1].distKm) return 'out of order at index ' + i;
+    }
+    return list.length === 6 ? null : 'expected 6 results, got ' + list.length;
+  });
+
+  test('every site id is four characters with real coordinates', () => {
+    for (const [id, la, lo] of WX.nexrad.sites) {
+      if (typeof id !== 'string' || id.length !== 4) return 'bad id: ' + id;
+      if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180)) return 'bad coords for ' + id;
+    }
+    return null;
+  });
+
+  test('no duplicate site ids', () => {
+    const seen = new Set();
+    for (const [id] of WX.nexrad.sites) {
+      if (seen.has(id)) return 'duplicate: ' + id;
+      seen.add(id);
+    }
+    return null;
+  });
+
+  /* ================= storage ================= */
+  heading('STORAGE');
+
+  test('store round-trips a value and falls back when absent', () => {
+    WX.store.set('__selftest', { a: 1 });
+    const got = WX.store.get('__selftest', null);
+    WX.store.del('__selftest');
+    return eq(JSON.stringify(got), '{"a":1}') ||
+      eq(WX.store.get('__selftest', 'fallback'), 'fallback');
+  });
+
+  test('store namespaces its keys', () => {
+    WX.store.set('__selftest', 1);
+    const raw = localStorage.getItem('wxscope.__selftest');
+    WX.store.del('__selftest');
+    return raw === '1' ? null : 'expected the wxscope. prefix, got ' + raw;
+  });
+
+  /* ================= deterministic regressions ================= */
+  const regressionTests = (async () => {
+    heading('HIGH-RISK REGRESSIONS');
+
+    test('reload already over a daily cap transitions to capped', () =>
+      eq(WX.test.capTransition(2.11 * 1048576, 2 * 1048576, false), 'cap'));
+
+    test('malformed persisted usage is restored as finite counters', () => {
+      const got = WX.test.sanitizeUsage({ day: 7, month: null, dayBytes: '0',
+        monthBytes: Infinity, dayEstimated: 'yes', monthEstimated: true });
+      return eq(got.day, '') || eq(got.month, '') || eq(got.dayBytes, 0) ||
+        eq(got.monthBytes, 0) || eq(got.dayEstimated, false) || eq(got.monthEstimated, true);
+    });
+
+    test('midnight rolls daily usage to zero and clears its cap', () => {
+      const before = { day: '2026-08-12', month: '2026-08', dayBytes: 3 * 1048576,
+        monthBytes: 9 * 1048576, dayEstimated: true, monthEstimated: true };
+      const after = WX.test.rollUsage(before, new Date(2026, 7, 13, 0, 0, 1));
+      return eq(after.dayBytes, 0) || eq(after.dayEstimated, false) ||
+        eq(WX.test.capTransition(after.dayBytes, 2 * 1048576, true), 'uncap');
+    });
+
+    test('AlertCollection.updated cannot move expiry backward', () => {
+      const clientNow = Date.UTC(2026, 7, 12, 12, 0, 0);
+      const feature = { properties: { expires: new Date(clientNow - 60 * 60000).toISOString() } };
+      return WX.test.alertIsExpiredAt(feature, clientNow)
+        ? null : 'an expired warning was revived by collection last-change time';
+    });
+
+    test('alert expires is a hard upper bound over ends', () => {
+      const now = Date.now();
+      const feature = { properties: {
+        expires: new Date(now + 60 * 60000).toISOString(),
+        ends: new Date(now + 8 * 60 * 60000).toISOString()
+      } };
+      return eq(WX.alerts.expiryOf(feature), now + 60 * 60000);
+    });
+
+    test('a clean profile loop defaults to four frames', () =>
+      eq(WX.test.defaultLoopLength, 4));
+
+    test('RainViewer accepts current hexadecimal frame ids without opening the path surface', () => {
+      const valid = WX.test.compositeData({ host: 'https://tilecache.rainviewer.com', radar: { past: [
+        { time: 1786572000, path: '/v2/radar/e9ce0a6948f4' }
+      ] } });
+      const unsafe = WX.test.compositeData({ host: 'https://tilecache.rainviewer.com', radar: { past: [
+        { time: 1786572000, path: '/v2/radar/../../other' }
+      ] } });
+      return valid && valid.radar.past.length === 1 && unsafe === null
+        ? null : 'current safe frame rejected or unsafe path accepted';
+    });
+
+    test('accounting handles memory/disk cache, 304, 404 and abort cases honestly', () => {
+      const memory = WX.test.accountingCharge(200, 1024, 0, true);
+      const disk = WX.test.accountingCharge(200, 1024, 0, true);
+      const notModified = WX.test.accountingCharge(304, 4096, 0, true);
+      const notFound = WX.test.accountingCharge(404, 512, 0, true);
+      const aborted = WX.test.accountingCharge(0, NaN, 0, false);
+      return memory.bytes === 1024 && memory.estimated &&
+        disk.bytes === 1024 && disk.estimated &&
+        notModified.bytes === 0 && notModified.estimated &&
+        notFound.bytes === 512 && notFound.estimated &&
+        aborted.bytes === 0 && !aborted.estimated
+        ? null : 'unexpected accounting decision';
+    });
+
+    await (async () => {
+      let runs = 0, release;
+      const paid = WX.singleFlight(() => {
+        runs++;
+        return runs === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
+      });
+      const calls = [paid(), paid(), paid(), paid()];
+      await Promise.resolve();
+      test('repeated A/W-style calls share one paid request', () =>
+        runs === 1 && calls.every(p => p === calls[0]) ? null : 'runs=' + runs + ', promises differed');
+      release();
+      await calls[0];
+      await paid();
+      test('serialized paid actions accept a new request after completion', () =>
+        eq(runs, 2));
+    })();
+
+    await (async () => {
+      let selected = 'refl', generation = 0;
+      const calls = [];
+      const settling = WX.test.settleSelection(
+        () => selected,
+        () => ++generation,
+        ticket => ticket !== generation,
+        async value => {
+          calls.push(value);
+          if (value === 'refl') await new Promise(resolve => setTimeout(resolve, 30));
+        });
+      setTimeout(() => { selected = 'site'; generation++; }, 5);
+      const committed = await settling;
+      test('product switching during initial radar load commits the latest product', () =>
+        eq(committed, 'site') || eq(calls.join(','), 'refl,site'));
+    })();
+
+    test('cached alerts followed by a genuinely new id detect only the new alert', () =>
+      eq(WX.test.newAlertIds(['old'], ['old', 'new']).join(','), 'new'));
+
+    test('an urgent cached alert names its age and lack of confirmation', () => {
+      const now = Date.UTC(2026, 7, 12, 18, 0, 0);
+      const text = WX.test.urgentAlertText({ properties: { event: 'Tornado Warning' } }, 1,
+        { kind: 'cached', ts: now - 3600000, dataTs: now - 3600000 }, now);
+      return /cached 1h 0m ago, not confirmed/.test(text) ? null : text;
+    });
+
+    // C02: the age of a failed *attempt* must never stand in for the age of the
+    // alert data it failed to renew.
+    test('a failed check dates its warnings from the last success, not the attempt', () => {
+      const now = Date.UTC(2026, 7, 12, 18, 0, 0);
+      const meta = { kind: 'stale', ts: now - 30000, dataTs: now - 2 * 3600000,
+        reason: 'failed to load alerts' };
+      const banner = WX.test.urgentAlertText({ properties: { event: 'Tornado Warning' } }, 1, meta, now);
+      const summary = WX.test.alertSummaryProvenance(meta, now);
+      return /last confirmed 2h 0m ago, not confirmed/.test(banner) &&
+        /^UNCONFIRMED — last confirmed 2h 0m ago/.test(summary)
+        ? null : banner + ' / ' + summary;
+    });
+
+    test('a failed check with nothing behind it is summarized as unconfirmed', () => {
+      const now = Date.UTC(2026, 7, 12, 18, 0, 0);
+      const summary = WX.test.alertSummaryProvenance(
+        { kind: 'failed', ts: now, dataTs: null, reason: 'the request timed out' }, now);
+      return /^UNCONFIRMED — no confirmed alert data/.test(summary || '') ? null : String(summary);
+    });
+
+    // C13: announcements must be driven by meaning, not by the on-screen clock.
+    test('alert announcements carry no countdown, so a sweep cannot re-announce them', () => {
+      const meta = { kind: 'checked', ts: Date.now(), dataTs: Date.now() };
+      const spoken = WX.test.alertAnnouncementFor(meta);
+      return /\d+[smh] (ago|left)/.test(spoken.list + ' ' + spoken.urgent)
+        ? 'announcement text contains an age: ' + spoken.list : null;
+    });
+
+    // C01: a stored JSON string "false" is not false by truthiness, and several
+    // preferences that gate paid work were read that way.
+    test('persisted booleans are parsed strictly', () => {
+      const key = 'selftestBool';
+      try {
+        localStorage.setItem('wxscope.' + key, JSON.stringify('false'));
+        const coerced = WX.store.bool(key, false);
+        const removed = localStorage.getItem('wxscope.' + key) === null;
+        localStorage.setItem('wxscope.' + key, JSON.stringify(true));
+        const real = WX.store.bool(key, false);
+        localStorage.removeItem('wxscope.' + key);
+        return coerced === false && removed && real === true
+          ? null : 'coerced=' + coerced + ' removed=' + removed + ' real=' + real;
+      } finally {
+        localStorage.removeItem('wxscope.' + key);
+      }
+    });
+
+    // C04: radar freshness follows the source clock, not the device's.
+    test('radar freshness survives a device clock an hour out in either direction', () => {
+      const HOUR = 3600 * 1000;
+      const currentAtSource = Math.floor((Date.now() - HOUR) / 1000) - 300;
+      const oldAtSource = Math.floor((Date.now() + HOUR) / 1000) - 100 * 60;
+      const future = Math.floor(Date.now() / 1000) + 2 * 3600;
+      return WX.test.radarIsFresh(currentAtSource, HOUR) === true &&
+        WX.test.radarIsFresh(oldAtSource, -HOUR) === false &&
+        WX.test.radarIsFresh(future, 0) === false
+        ? null : 'a fast clock, a slow clock or a future scan is still decided by Date.now()';
+    });
+
+    // C10: the same rule for the text version of "current".
+    test('observation freshness reports an unverified clock rather than asserting an age', () => {
+      const HOUR = 3600 * 1000;
+      const stamp = new Date(Date.now() - HOUR - 5 * 60000).toISOString();
+      const verified = WX.test.observationAge(stamp, HOUR);
+      const unverified = WX.test.observationAge(stamp, null);
+      const ahead = WX.test.observationAge(new Date(Date.now() + HOUR).toISOString(), 0);
+      return verified.state === 'current' && verified.minutes === 5 &&
+        unverified.state === 'unverified' && ahead.state === 'future' && ahead.minutes === null
+        ? null : 'verified=' + verified.state + ' unverified=' + unverified.state +
+          ' ahead=' + ahead.state;
+    });
+
+    // C07: a persisted grid point is held to the rules a fresh one passes.
+    test('cached NWS metadata is validated like a fresh response', () => {
+      const base = {
+        v: 3, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA',
+        timeZone: 'America/New_York',
+        forecastUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast',
+        hourlyUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast/hourly'
+      };
+      const bad = [
+        Object.assign({}, base, { cachedAt: Date.now() + 3600000 }),
+        Object.assign({}, base, { station: 'not a station' }),
+        Object.assign({}, base, { forecastUrl: 'https://evil.test/forecast' }),
+        Object.assign({}, base, { timeZone: 'Not/AZone' })
+      ];
+      return WX.test.validateConditionsMeta(base) &&
+        bad.every(record => WX.test.validateConditionsMeta(record) === null)
+        ? null : 'a corrupt cached grid point would still be trusted';
+    });
+
+    test('forecast and hourly temperatures convert consistently with the unit toggle', () =>
+      eq(WX.test.forecastTemperature(68, 'F', 'metric'), '20°C') ||
+      eq(WX.test.forecastTemperature(20, 'C', 'imperial'), '68°F') ||
+      eq(WX.test.forecastTemperature(null, 'F', 'imperial'), null));
+  })();
+
+  /* ================= poller ================= */
+  const pollerTests = (async () => {
+    heading('POLLER');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+    // Poller has an explicit visibility seam, so supported browsers never need
+    // document.hidden redefined (some expose it as non-configurable).
+    // These timing tests intentionally use sub-second intervals. Production
+    // pollers retain their 1-second defensive minimum; the clamp itself is
+    // covered by the Node regression harness.
+    const visible = { isHidden: () => false, minMs: 1 };
+
+    // The second half of the same trap, and the one that is easier to miss: a
+    // background tab throttles timers hard — measured here at about two firings
+    // a second no matter what interval was asked for. So none of these tests
+    // count ticks inside a fixed window; they wait for a condition with a
+    // generous deadline instead. Fast when the tab is in front, correct when it
+    // is not, and never asserting on the scheduler's punctuality — which is not
+    // this app's property to guarantee.
+    const TICK = 60;
+    const DEADLINE = 6000;
+    const waitFor = async (cond, ms) => {
+      const until = Date.now() + (ms || DEADLINE);
+      while (Date.now() < until) {
+        if (cond()) return true;
+        await sleep(20);
+      }
+      return cond();
+    };
+
+    await (async function () {
+      let runs = 0;
+      const p = WX.Poller(() => { runs++; }, visible);
+      p.start(TICK);
+      const repeated = await waitFor(() => runs >= 2);
+      p.stop();
+      const atStop = runs;
+      await sleep(TICK * 6);
+      test('a running poller fires repeatedly and stops dead when stopped', () =>
+        (repeated ? null : 'only ' + runs + ' run(s) in ' + DEADLINE + 'ms') ||
+        (runs === atStop ? null : 'kept firing after stop(): ' + atStop + ' → ' + runs));
+    })();
+
+    await (async function () {
+      let runs = 0;
+      const p = WX.Poller(() => { runs++; return false; }, visible);   // always "failed"
+      p.start(TICK);
+      const retried = await waitFor(() => runs >= 2);
+      const backedOff = p.intervalMs;
+      p.stop();
+      test('consecutive failures back the interval off', () =>
+        (retried ? null : 'only ' + runs + ' attempt(s) in ' + DEADLINE + 'ms') ||
+        (backedOff > TICK ? null : 'interval stayed at ' + backedOff + 'ms despite failures'));
+      test('backoff is capped rather than unbounded', () =>
+        backedOff <= TICK * 8 ? null : 'interval ran away to ' + backedOff + 'ms');
+    })();
+
+    await (async function () {
+      let runs = 0;
+      const p = WX.Poller(() => { runs++; }, visible);
+      p.start(600000);            // ten minutes away
+      p.retune(TICK);             // now imminent, without restarting
+      const fired = await waitFor(() => runs >= 1);
+      p.stop();
+      test('retune shortens the wait without restarting the poller', () =>
+        fired ? null : 'no run after retuning down from a ten-minute interval');
+    })();
+
+    await (async function () {
+      // And the behaviour the override exists to hide: a hidden window must not
+      // spend data. Worth asserting directly, since it is the whole reason
+      // pollers are wrapped rather than being bare setIntervals. A negative,
+      // so it does get a fixed window — a generous one.
+      let hidden = true;
+      let runs = 0;
+      const p = WX.Poller(() => { runs++; }, { isHidden: () => hidden });
+      p.start(TICK);
+      await sleep(1200);
+      p.stop();
+      hidden = false;
+      test('a hidden window is never polled', () =>
+        runs === 0 ? null : 'fired ' + runs + ' time(s) while hidden');
+    })();
+
+  })();
+
+  /* ================= DOM references ================= */
+  // The scrape HANDOFF.md §8 describes: every $('…') in the JS must resolve
+  // against the real markup. Ids assembled at run time cannot be seen by a
+  // regex, so they are listed explicitly — if you add another, add it here.
+  const DYNAMIC_IDS = [
+    'prodReflBtn', 'prodSiteBtn', 'prodVelBtn', 'prodSatBtn', 'prodSatIrBtn',
+    'goesRow', 'goesSelect', 'legendEnds', 'legendNote', 'histTicks',
+    'sunRow', 'sunRise', 'sunSet', 'sunState',
+    'histSlider', 'histPlayBtn', 'histPrevBtn', 'histNextBtn'
+  ];
+  const JS_FILES = ['core', 'nexrad', 'location', 'conditions', 'alerts', 'mapview', 'radar', 'goes', 'ui']
+    .map(n => 'js/' + n + '.js');
+  // The worker explicitly bypasses this query parameter; it is not enough for
+  // the caller to request no-store because shell matching normally ignores the
+  // search string. This therefore inspects the bytes currently served even
+  // while an older shell cache controls the tab.
+  const fresh = file => file + '?selftest=' + Date.now();
+
+  const domTests = (async () => {
+    heading('DOM REFERENCES');
+    let markup;
+    try {
+      markup = await (await fetch(fresh('index.html'), { cache: 'no-store' })).text();
+    } catch (e) {
+      record('skip', 'read index.html — needs the page served over http, not file://', String(e));
+      return;
+    }
+    const doc = new DOMParser().parseFromString(markup, 'text/html');
+    const present = new Set(Array.from(doc.querySelectorAll('[id]')).map(el => el.id));
+    const sources = {};
+
+    for (const file of JS_FILES) {
+      let src;
+      try {
+        src = await (await fetch(fresh(file), { cache: 'no-store' })).text();
+      } catch (e) {
+        record('skip', 'read ' + file, String(e));
+        continue;
+      }
+      sources[file] = src;
+      const ids = new Set();
+      const re = /\$\(\s*'([A-Za-z][\w-]*)'\s*\)/g;
+      let m;
+      while ((m = re.exec(src))) ids.add(m[1]);
+      const missing = Array.from(ids).filter(id => !present.has(id));
+      test(file + ' — ' + ids.size + ' element references all resolve', () =>
+        missing.length ? 'not in index.html: ' + missing.join(', ') : null);
+    }
+
+    // The worker is not a page script, so it is not in JS_FILES — but some
+    // checks below read it, so fetch it alongside them.
+    try {
+      sources['sw.js'] = await (await fetch(fresh('sw.js'), { cache: 'no-store' })).text();
+    } catch (e) {
+      record('skip', 'read sw.js', String(e));
+    }
+
+    test('run-time-assembled ids exist too', () => {
+      const missing = DYNAMIC_IDS.filter(id => !present.has(id));
+      return missing.length ? 'not in index.html: ' + missing.join(', ') : null;
+    });
+
+    test('no duplicate ids in the markup', () => {
+      const all = Array.from(doc.querySelectorAll('[id]')).map(el => el.id);
+      const dupes = all.filter((id, i) => all.indexOf(id) !== i);
+      return dupes.length ? 'duplicated: ' + Array.from(new Set(dupes)).join(', ') : null;
+    });
+
+    test('scripts are loaded in dependency order with defer', () => {
+      const src = Array.from(doc.querySelectorAll('script[src]'));
+      const names = src.map(s => s.getAttribute('src'));
+      const undeferred = src.filter(s => !s.hasAttribute('defer')).map(s => s.getAttribute('src'));
+      if (undeferred.length) return 'not deferred: ' + undeferred.join(', ');
+      const want = ['vendor/leaflet.js', 'vendor/maplibre-gl.js',
+        'vendor/leaflet-maplibre-gl.js'].concat(JS_FILES);
+      return eq(names.join(' '), want.join(' '));
+    });
+
+    test('OpenFreeMap replaces CARTO with a local label-free style', () => {
+      const map = sources['js/mapview.js'] || '';
+      return /tiles\.openfreemap\.org\/planet/.test(map) && /OPENFREEMAP_STYLE/.test(map) &&
+        /transformRequest/.test(map) && /recordTileTraffic/.test(map) &&
+        !/cartocdn|carto\.com/i.test(markup + map)
+        ? null : 'OpenFreeMap source, local style, or CARTO removal is incomplete';
+    });
+
+    test('MapLibre runtimes load before the app modules', () => {
+      const scriptNames = Array.from(doc.querySelectorAll('script[src]'))
+        .map(s => s.getAttribute('src'));
+      return scriptNames.slice(0, 3).join(' ') ===
+        'vendor/leaflet.js vendor/maplibre-gl.js vendor/leaflet-maplibre-gl.js'
+        ? null : 'MapLibre runtime order is wrong';
+    });
+
+    test('usage is synchronously flushed on pagehide and when hidden', () => {
+      const src = sources['js/core.js'] || '';
+      return /pagehide[^\n]*flushUsage/.test(src) && /document\.hidden\) flushUsage/.test(src)
+        ? null : 'persistent-usage lifecycle hooks are missing';
+    });
+
+    test('same-origin shell transfers have their own metered category', () => {
+      const src = sources['js/core.js'] || '';
+      return /isSameOrigin\(entry\.name\)/.test(src) &&
+        /WX\.addData\(proven, 'shell'/.test(src) &&
+        /meter\.api \+ meter\.shell \+ meter\.tiles/.test(src)
+        ? null : 'shell resources are still absent from the data meter';
+    });
+
+    // C08: a same-origin geocoder proxy is API traffic charged by a fetch
+    // wrapper, so the observer must recognise it rather than charge it again
+    // as shell.
+    test('same-origin API paths are distinguished from shell assets', () => {
+      const src = sources['js/core.js'] || '';
+      const loc = sources['js/location.js'] || '';
+      return /WX\.registerApiPath\s*=/.test(src) && /apiPathFor\(entry\.name\)/.test(src) &&
+        /apiChargedRecently\(entry\.name, Date\.now\(\)\)/.test(src) &&
+        /WX\.registerApiPath\(NOMINATIM, 'nominatim'\)/.test(loc)
+        ? null : 'a proxied geocoder request can still be charged twice and labelled shell';
+    });
+
+    // C11: deduplicate a request occurrence, not a URL for the whole session.
+    test('tile accounting deduplicates one occurrence, not a URL forever', () => {
+      const src = sources['js/core.js'] || '';
+      return !/seenTiles/.test(src) && /WX\.beginTileOccurrence\s*=/.test(src) &&
+        /function occurrenceForTiming\(entry\)/.test(src) && /if \(state\.charged\) return;/.test(src)
+        ? null : 'a genuine later transfer of the same tile is still silently free';
+    });
+
+    // C12: the probe is a second request and may cost real bytes.
+    test('measurement probes are charged to the meter exactly once', () => {
+      const src = sources['js/core.js'] || '';
+      const measure = src.slice(src.indexOf('async function measureTile'),
+        src.indexOf('function totalBytes()'));
+      return /const occurrenceId = WX\.beginTileOccurrence\(url\)/.test(measure) &&
+        /WX\.recordTileTraffic\(url, charge\.bytes, NaN, occurrenceId, true\)/.test(measure)
+        ? null : 'the opt-in measurement request is still outside the accounting it exists to protect';
+    });
+
+    // C03: an outage and "this site publishes nothing" are different answers.
+    test('single-site metadata separates transport failure from missing data', () => {
+      const src = sources['js/radar.js'] || '';
+      return /return \{ ok: false \};/.test(src) &&
+        /if \(res\.status === 404 \|\| res\.status === 410\) \{[\s\S]{0,250}?ok: true, epoch: null/.test(src) &&
+        /if \(!result\.ok\) return \{ failed: true/.test(src) &&
+        /if \(!result\.ok\) \{[\s\S]{0,900}?return false;/.test(src)
+        ? null : 'a metadata outage is still reported as a successful no-data check';
+    });
+
+    // C05: nothing may remain on screen under another product's identity.
+    test('a product switch tears the old imagery down before it relabels', () => {
+      const src = sources['js/radar.js'] || '';
+      const open = src.slice(src.indexOf('// just remember the preference'),
+        src.indexOf('/* ================= polling'));
+      const teardown = open.indexOf('discardProduct(previous);');
+      const relabel = open.indexOf("$('radarStateTag').textContent = P().tag;");
+      return teardown >= 0 && relabel > teardown && /catch \(e\)[\s\S]*discardProduct\(next\)/.test(open)
+        ? null : 'a failed switch can leave one product\'s picture under another product\'s label';
+    });
+
+    // C13: countdowns tick every 30 seconds; announcements must not.
+    test('alert countdowns are not themselves live regions', () => {
+      const list = doc.getElementById('alertsList');
+      const banner = doc.getElementById('urgentBanner');
+      const polite = doc.getElementById('alertsAnnounce');
+      const assertive = doc.getElementById('urgentAnnounce');
+      if (!list || !banner || !polite || !assertive) return 'the dedicated announcement nodes are missing';
+      return !list.hasAttribute('aria-live') && banner.getAttribute('role') !== 'alert' &&
+        polite.getAttribute('aria-live') === 'polite' && assertive.getAttribute('role') === 'alert'
+        ? null : 'a repeatedly rewritten element is still announced on every sweep';
+    });
+
+    // C06: a new worker must be able to serve a verified older shell offline.
+    test('the worker can fall back to a complete older shell while offline', () => {
+      const worker = sources['sw.js'] || '';
+      return /async function fallbackShell\(\)/.test(worker) &&
+        /entry\.v < CURRENT_VERSION/.test(worker) &&
+        /await cacheComplete\(cache\)\) return cache;/.test(worker) &&
+        /const cache = current \|\| await fallbackShell\(\);/.test(worker)
+        ? null : 'an upgrade can strand the app with no offline shell it will use';
+    });
+
+    test('location changes establish a fresh alert baseline', () => {
+      const src = sources['js/alerts.js'] || '';
+      const handler = src.match(/WX\.on\('location',[\s\S]*?WX\.emit\('alerts', features\);\s*\}\);/);
+      return handler && /everChecked\s*=\s*false/.test(handler[0])
+        ? null : 'the old location baseline survives a move';
+    });
+
+    test('site changes release an invalidated manual refresh', () => {
+      const src = sources['js/radar.js'] || '';
+      const handler = src.match(/\$\('siteSelect'\)\.onchange\s*=\s*e\s*=>\s*\{([\s\S]*?)\n\s*\};/);
+      return handler && /refreshSeq\+\+/.test(handler[1]) &&
+        /refreshBusy\s*=\s*null/.test(handler[1]) && /renderRefreshState\(\)/.test(handler[1])
+        ? null : 'site selection can strand the refresh button disabled';
+    });
+
+    test('composite summaries cannot retain single-site attribution', () => {
+      const src = sources['js/radar.js'] || '';
+      return /activeSite\s*=\s*null;\s*\n\s*clearSiteMarker\(\)/.test(src) &&
+        /isSiteProduct\(\) && activeSite \?/.test(src)
+        ? null : 'single-site state can leak into a composite summary';
+    });
+
+    test('unit toggling can repaint an observation after forecast metadata expires', () => {
+      const src = sources['js/conditions.js'] || '';
+      return /const station = meta && meta\.station/.test(src) &&
+        /WX\.escapeHtml\(station\)/.test(src) && !/WX\.escapeHtml\(meta\.station\)/.test(src)
+        ? null : 'conditions rendering still dereferences invalidated metadata';
+    });
+
+    test('polling and cap state changes are live announcements', () => {
+      return ['capNote', 'alertPollNote', 'radarPollNote'].every(id => {
+        const el = doc.getElementById(id);
+        return el && (el.getAttribute('role') === 'status' || el.hasAttribute('aria-live'));
+      }) ? null : 'a polling/cap status line is not announced';
+    });
+
+    test('timeline dragging previews values but downloads only on commit', () => {
+      const radar = sources['js/radar.js'] || '';
+      const input = radar.match(/\$\('histSlider'\)\.oninput\s*=\s*e\s*=>\s*\{([\s\S]*?)\n\s*\};/);
+      const change = radar.match(/\$\('histSlider'\)\.onchange\s*=\s*e\s*=>\s*\{([\s\S]*?)\n\s*\};/);
+      return input && !/showFrame\s*\(/.test(input[1]) && change && /showFrame\s*\(/.test(change[1])
+        ? null : 'the scrubber can still create layers for traversed values';
+    });
+
+    test('both automatic poll paths refuse to spend over the data cap', () => {
+      const alerts = sources['js/alerts.js'] || '';
+      const radar = sources['js/radar.js'] || '';
+      return /opts\s*&&\s*opts\.auto\s*&&\s*WX\.data\.capHit/.test(alerts) &&
+        /load\(\{\s*auto:\s*true\s*\}\)/.test(alerts) &&
+        /async function check\(\)\s*\{\s*if \(!open \|\| WX\.data\.capHit\)/.test(radar) &&
+        /if \(on && !WX\.data\.capHit\)[^\n]*poller\.start\(/.test(alerts) &&
+        /if \(on && !WX\.data\.capHit\)[^\n]*poller\.start\(/.test(radar)
+        ? null : 'an automatic poll can still start or spend while capped';
+    });
+
+    test('location, forecast, label, refresh and switch continuations have current-context guards', () => {
+      const loc = sources['js/location.js'] || '';
+      const cond = sources['js/conditions.js'] || '';
+      const map = sources['js/mapview.js'] || '';
+      const radar = sources['js/radar.js'] || '';
+      if (!/seq !== searchSeq/.test(loc) ||
+          !/const isCurrent = \(\) => seq === reverseSeq/.test(loc)) return 'location guards missing';
+      const forecastGuards = [
+        /let expectedMeta = meta/.test(cond),
+        cond.includes('locationGeneration === lifetime') &&
+          cond.includes('meta[urlField] === expectedMeta[urlField]'),
+        // A guarded continuation may return straight away or report the
+        // abandoned press first, so match on the guard's effect: every
+        // !here() branch must leave without committing a result.
+        (() => {
+          const guards = cond.match(/if \(!here\(\)\)[^\n]*/g) || [];
+          return guards.length > 0 && guards.every(line => /\breturn\b/.test(line));
+        })()
+      ];
+      if (!forecastGuards.every(Boolean)) return 'forecast guard missing (' + forecastGuards.join('/') + ')';
+      if (!/controller !== labelsController \|\| !live\(\)/.test(map)) return 'label guard missing';
+      if (!/seq === refreshSeq && live\(\)/.test(radar)) return 'refresh guard missing';
+      if (!/!stale\(gen\) && open && product === next/.test(radar)) return 'product-switch guard missing';
+      return null;
+    });
+
+    test('the map is location-owned and GOES uses its own lower pane', () => {
+      const map = sources['js/mapview.js'] || '';
+      const radar = sources['js/radar.js'] || '';
+      const goes = sources['js/goes.js'] || '';
+      if (!/WX\.on\('data:ready'/.test(map) || !/createPane\('satellitePane'\)/.test(map)) {
+        return 'mapview does not open from restored location state or lacks the GOES pane';
+      }
+      if (/WX\.mapview\.destroy\(\)/.test(radar)) return 'hiding radar still destroys the map';
+      if (!/pane:\s*'satellitePane'/.test(goes)) return 'GOES does not target the pane beneath radar';
+      return null;
+    });
+
+    test('accessible names and radar selection state are present', () => {
+      const iconButtons = Array.from(doc.querySelectorAll('button.icon-btn'));
+      const unnamed = iconButtons.filter(b => !b.getAttribute('aria-label'));
+      if (unnamed.length) return 'icon buttons missing aria-label: ' + unnamed.map(b => b.id).join(', ');
+      const products = Array.from(doc.querySelectorAll('#prodToggle button'));
+      if (!products.every(b => b.hasAttribute('aria-pressed'))) return 'product aria-pressed missing';
+      const map = doc.getElementById('map');
+      return map && map.getAttribute('aria-label') && map.getAttribute('aria-describedby')
+        ? null : 'map accessible description missing';
+    });
+
+    test('async action results have scoped live announcements', () => {
+      const live = ['condAnnounce', 'labelsStatus', 'locText'].every(id => {
+        const el = doc.getElementById(id);
+        return el && el.getAttribute('role') === 'status' &&
+          el.getAttribute('aria-live') === 'polite';
+      });
+      const read = doc.getElementById('condBtn');
+      const search = doc.getElementById('searchBtn');
+      const results = doc.getElementById('searchResults');
+      return live && read && read.getAttribute('aria-controls') === 'condBody' &&
+        search && search.getAttribute('aria-controls') === 'searchResults' &&
+        search.getAttribute('aria-expanded') === 'false' && results &&
+        results.getAttribute('role') === 'region' && !!results.getAttribute('aria-label')
+        ? null : 'an async result surface is not announced or associated with its control';
+    });
+
+    try {
+      const sw = await (await fetch(fresh('sw.js'), { cache: 'no-store' })).text();
+      test('service-worker explicit shell caching rejects non-OK responses', () =>
+        /function validateShellResponse[\s\S]*?!response\.ok[\s\S]*?shell fetch failed/.test(sw) &&
+        /validateShellResponse\(res, request, source\)/.test(sw)
+          ? null : 'the explicit cache path does not apply the non-OK response validator');
+      test('service-worker install does not automatically download the shell', () => {
+        const install = sw.match(/addEventListener\('install',[\s\S]*?\n\}\);/);
+        return install && !/SHELL\.map|cacheShell|fetch\(/.test(install[0]) &&
+          /event\.data\.type === 'CACHE_SHELL'/.test(sw)
+          ? null : 'install still fetches the shell or CACHE_SHELL is absent';
+      });
+      test('selftest cache-busters bypass service-worker shell matching', () =>
+        /url\.searchParams\.has\('selftest'\)/.test(sw) ? null : 'selftest requests are still intercepted');
+      test('service-worker cleanup is restricted to WX-SCOPE caches', () =>
+        /\w+\.startsWith\(SHELL_PREFIX\)/.test(sw) ? null : 'cache cleanup has no prefix guard');
+    } catch (e) {
+      record('skip', 'service-worker source checks', String(e));
+    }
+
+    try {
+      const css = await (await fetch(fresh('css/wx.css'), { cache: 'no-store' })).text();
+      const color = name => (css.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})')) || [])[1];
+      /* The faintest text step carries the explanatory notes, which are most of
+         what this app has to say. Checked against every surface it can land
+         on, because a step that clears AA on one panel and fails on another is
+         the version that ships. */
+      test('the faintest text step meets WCAG AA on every surface it sits on', () => {
+        const dim = color('text-3');
+        const surfaces = ['bg', 'surface', 'surface-2', 'raised'].map(color);
+        if (!dim || surfaces.some(value => !value)) return 'could not read color variables';
+        const lowest = Math.min.apply(null, surfaces.map(value => contrastRatio(dim, value)));
+        return lowest >= 4.5 ? null : 'contrast is ' + lowest.toFixed(2) + ':1';
+      });
+      test('the middle text step stays clearly brighter than the faintest one', () => {
+        const mid = color('text-2'), dim = color('text-3'), surface = color('surface');
+        if (!mid || !dim || !surface) return 'could not read color variables';
+        const gap = contrastRatio(mid, surface) - contrastRatio(dim, surface);
+        return gap >= 1.5 ? null : 'the two steps are only ' + gap.toFixed(2) + ' apart';
+      });
+      /* Chrome may not borrow the severity palette. When it did, a tornado
+         warning had nothing to stand out from. */
+      test('no decorative rule paints itself in a severity colour', () => {
+        const severity = [color('red'), color('orange'), color('yellow')].filter(Boolean);
+        if (severity.length !== 3) return 'could not read severity variables';
+        const offenders = ['--accent:', '--accent-2:', '--text:', '--text-2:', '--text-3:',
+          '--line:', '--line-soft:', '--raised:', '--surface:', '--bg:']
+          .filter(name => {
+            const value = (css.match(new RegExp(name + '\\s*(#[0-9a-fA-F]{6})')) || [])[1];
+            return value && severity.indexOf(value.toLowerCase()) >= 0;
+          });
+        return offenders.length ? 'chrome reuses a severity colour: ' + offenders.join(', ') : null;
+      });
+      /* The ALERTS panel is marked when a Severe-or-worse warning is running.
+         That marker class briefly *was* `urgent`, which is already the map
+         banner: absolutely positioned, full width, z-index 600. The panel
+         inherited that geometry and covered the whole application — visible
+         only while a tornado warning was active. Assert the marker classes are
+         scoped to the panel and share no rule with the banner. */
+      test('the alerts-panel urgency marker does not collide with the map banner', () => {
+        // Comments discuss these class names at length; strip them so prose
+        // cannot satisfy or break a check about actual rules.
+        const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+        const banner = /\.urgent\s*\{([^}]*)\}/.exec(rules);
+        if (!banner) return 'could not find the .urgent banner rule';
+        if (!/position:\s*absolute/.test(banner[1])) return 'the banner rule stopped being positioned';
+        const markers = rules.match(/#panelAlerts\.[a-z-]+/g) || [];
+        if (!markers.length) return 'the alerts panel has no urgency marker at all';
+        const collides = markers
+          .map(m => m.replace('#panelAlerts.', ''))
+          .filter(name => new RegExp('(^|[},])\\s*\\.' + name + '\\s*[,{]').test(rules));
+        return collides.length
+          ? 'panel marker shares a class with a global rule: ' + collides.join(', ')
+          : null;
+      });
+      test('the alerts panel is never taken out of normal flow', () => {
+        const rules = css.match(/#panelAlerts[^{]*\{[^}]*\}/g) || [];
+        const bad = rules.filter(r => /position:\s*(absolute|fixed)/.test(r));
+        return bad.length ? 'a #panelAlerts rule positions the panel: ' + bad[0].slice(0, 80) : null;
+      });
+      test('compact interactive controls keep at least a 24px target', () =>
+        /\.btn\.xs\{height:2[4-9]px/.test(css) && /\.icon-btn\{[\s\S]*?width:3\dpx;height:3\dpx/.test(css) &&
+        /\.seg button\{[\s\S]*?height:2[4-9]px/.test(css)
+          ? null : 'one or more compact control targets are below 24px');
+    } catch (e) {
+      record('skip', 'accessibility style checks', String(e));
+    }
+  })();
+
+  const moduleTest = (async () => {
+    heading('GROUND RULES');
+    for (const file of JS_FILES) {
+      let src;
+      try {
+        src = await (await fetch(fresh(file), { cache: 'no-store' })).text();
+      } catch (e) {
+        record('skip', file + ' — module/CDN check', String(e));
+        continue;
+      }
+      test(file + ' uses no import/export and no CDN', () => {
+        if (/^\s*(import|export)\s/m.test(src)) return 'ES module syntax found';
+        const cdn = src.match(/https?:\/\/(cdn|unpkg|jsdelivr)[^\s'"]*/);
+        return cdn ? 'CDN reference: ' + cdn[0] : null;
+      });
+    }
+  })();
+
+  /* ================= responsive layout ================= */
+  const responsiveLayoutTest = (async () => {
+    heading('RESPONSIVE LAYOUT');
+    if (location.protocol === 'file:') {
+      record('skip', '320×256 controls reflow, scroll and remain hittable',
+        'needs index.html served over http');
+      return;
+    }
+    const probe = document.createElement('iframe');
+    probe.title = '320 by 256 responsive layout probe';
+    probe.tabIndex = -1;
+    probe.style.cssText = 'position:fixed;left:-10000px;top:0;width:320px;height:256px;border:0';
+    try {
+      const response = await fetch(fresh('index.html'), { cache: 'no-store' });
+      if (!response.ok) throw new Error('responsive app markup returned HTTP ' + response.status);
+      const sourceDoc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      sourceDoc.querySelectorAll('script').forEach(script => script.remove());
+      sourceDoc.querySelectorAll('link[rel="stylesheet"]').forEach(link => {
+        link.setAttribute('href', fresh(link.getAttribute('href')));
+      });
+      sourceDoc.querySelectorAll('link:not([rel="stylesheet"])').forEach(link => link.remove());
+      const loaded = new Promise((resolve, reject) => {
+        probe.onload = resolve;
+        probe.onerror = () => reject(new Error('could not load the responsive app probe'));
+      });
+      // index.html correctly denies framing through its production CSP. A
+      // srcdoc clone exercises the exact markup and freshly served CSS without
+      // weakening frame-ancestors or booting any network-using app modules.
+      probe.srcdoc = '<!doctype html>' + sourceDoc.documentElement.outerHTML;
+      document.body.appendChild(probe);
+      await loaded;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const win = probe.contentWindow;
+      const doc = probe.contentDocument;
+      const body = doc && doc.body;
+      if (!win || !doc || !body) throw new Error('responsive app probe has no document');
+      const initialTop = body.scrollTop;
+      const scrollMax = body.scrollHeight - body.clientHeight;
+      body.scrollTop = body.scrollHeight;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const ids = ['histPrevBtn', 'histPlayBtn', 'histNextBtn', 'histSlider'];
+      const missed = ids.flatMap(id => {
+        const el = doc.getElementById(id);
+        if (!el) return [id + ' (missing)'];
+        const r = el.getBoundingClientRect();
+        if (r.left < 0 || r.right > win.innerWidth || r.top < 0 || r.bottom > win.innerHeight) {
+          return [id + ' (outside at ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') + ')'];
+        }
+        const hit = doc.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return hit === el || el.contains(hit) ? [] :
+          [id + ' (hit ' + (hit && (hit.id || hit.className || hit.tagName) || 'nothing') + ')'];
+      });
+      const regionsFit = ['.workspace', '.sidebar', '.stage', '.timeline'].every(selector => {
+        const r = doc.querySelector(selector).getBoundingClientRect();
+        return r.left >= 0 && r.right <= body.clientWidth;
+      });
+      const stage = doc.querySelector('.stage');
+      const stageEmpty = doc.querySelector('.stage-empty');
+      const stageRect = stage.getBoundingClientRect();
+      const cardOverflow = Array.from(stageEmpty.children).filter(child => {
+        if (win.getComputedStyle(child).display === 'none') return false;
+        const r = child.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 &&
+          (r.top < stageRect.top || r.bottom > stageRect.bottom);
+      }).map(child => child.id || child.className || child.tagName);
+      test('320×256 controls reflow, scroll and remain hittable', () => {
+        if (win.innerWidth !== 320 || win.innerHeight !== 256) {
+          return 'probe viewport is ' + win.innerWidth + '×' + win.innerHeight;
+        }
+        if (body.scrollWidth > body.clientWidth || !regionsFit) {
+          return 'a stacked region still overflows the ' + body.clientWidth + 'px content width';
+        }
+        if (win.getComputedStyle(doc.documentElement).overflowY !== 'hidden' ||
+            win.getComputedStyle(body).overflowY !== 'auto' ||
+            scrollMax <= 0 || initialTop !== 0 || body.scrollTop <= 0) {
+          return 'the body does not own a reachable vertical scroll range';
+        }
+        if (stageEmpty.scrollHeight > stageEmpty.clientHeight || cardOverflow.length) {
+          return 'imagery-off card escapes its stage: ' + cardOverflow.join(', ');
+        }
+        return missed.length ? 'obscured or unreachable controls: ' + missed.join(', ') : null;
+      });
+    } catch (e) {
+      record('bad', '320×256 controls reflow, scroll and remain hittable',
+        e && e.stack ? e.stack : String(e));
+    } finally {
+      probe.remove();
+    }
+  })();
+
+  function finish() {
+    const el = document.getElementById('tally');
+    el.className = 'tally ' + (fail ? 'fail' : 'pass');
+    el.textContent = fail
+      ? fail + ' failed, ' + pass + ' passed' + (skip ? ', ' + skip + ' skipped' : '')
+      : pass + ' passed' + (skip ? ', ' + skip + ' skipped' : '') + ' — all good';
+  }
+
+  Promise.all([pollerTests, domTests, moduleTest, regressionTests, responsiveLayoutTest]).then(finish).catch(e => {
+    heading('HARNESS');
+    record('bad', 'self-test completed without an unhandled rejection',
+      e && e.stack ? e.stack : String(e));
+    finish();
+  });
+};
+</script>
+<script>
+window.__wxSelftestBoot.then(
+  () => window.__runWxSelftest(),
+  error => window.__wxSelftestFail(error)
+);
+</script>
+</body>
+</html>

@@ -1,0 +1,798 @@
+# WX-SCOPE
+
+A desktop NWS alerts, radar and GOES satellite console for metered, slow, or
+unreliable connections. Nothing that costs meaningful data happens unless you ask for it,
+and the app tells you what something will cost before you spend it.
+
+Desktop only — the layout assumes a window, a keyboard and a pointer. It is an
+installable web app (PWA), not a native one; see
+[Why not a native app](#why-not-a-native-app).
+
+## Running it
+
+**Easiest.** Double-click `run.cmd`. It serves this folder on
+`http://localhost:8777`, opens your browser at it, and stops on Ctrl+C. If
+the listening socket cannot bind, it reports the error and does not open a
+browser. It prefers `python`, falls back to the Windows `py -3` launcher, and shows the
+actual interpreter error if neither can start the server.
+
+**By hand.** Same thing, from a terminal in this folder:
+
+```bash
+python serve.py 8777
+```
+
+Use `serve.py`, **not** `python -m http.server` — see
+[Working on it](#working-on-it) for the one header that makes the difference and
+the afternoon it costs you. A `.claude/launch.json` in the parent folder is set
+up for `serve.py` too.
+
+**As an installed app.** With the server running, use Chrome/Edge's "Install
+app" (the icon in the address bar, or ⋮ → Cast, save and share → Install). It
+gets its own window and taskbar icon. Registering the service worker downloads
+only `sw.js`; the app offers a separately priced, cap-checked offline-shell
+action rather than silently downloading a second copy of the ~2 MB shell. The
+button quotes the ~2.5 MB it reserves against your cap, deliberately above the
+real figure because a worker's own fetches are invisible to the meter.
+After that one explicit copy, launches use the local shell and only weather data
+needs the network. If a new version takes over before you have saved its shell,
+the previous complete copy still answers navigation while you are offline.
+
+**With no server at all.** `index.html` opens straight off the filesystem.
+Nothing is fetched from a CDN — Leaflet, MapLibre GL and the Leaflet-MapLibre
+binding are vendored in `vendor/` — which is why the JS is plain scripts rather
+than ES modules: browsers refuse to load modules over `file://`, and being able
+to copy the folder onto a machine and just open it is worth more than the syntax.
+
+Four caveats in that mode. Installation and the offline shell cache are
+unavailable, because service workers need a secure context (the code checks and
+skips it). Direct public Nominatim place search and naming are intentionally
+disabled in every mode: a browser cannot enforce the service's aggregate rate
+limit or identify the whole deployment. Type coordinates, use GPS/map picking,
+or explicitly configure an identifying, caching, globally rate-limited HTTPS
+proxy. A served build requires that proxy at a same-origin, non-root path;
+`file://` may use an explicit HTTPS proxy URL. Weather APIs still use their
+direct CORS endpoints.
+Overpass wouldn't answer a shell probe, so town names may not survive `file://`.
+The OpenFreeMap basemap needs MapLibre's blob-backed worker, which some browsers
+block from a `file://` document; the map then shows an unavailable notice, and
+radar, alerts and conditions still work without it. (Chromium 153 did render it
+from `file://` in the 2026-09-10 check, so test the browser you actually use.)
+The situation summary always opens as selectable text; its Copy button falls
+back to the old `execCommand` path there, since `navigator.clipboard` also wants
+a secure context, and Save text needs no clipboard at all.
+
+## Layout
+
+| File | Responsibility |
+| --- | --- |
+| `index.html` | Markup only. No inline styles or scripts. |
+| `css/wx.css` | All styling. |
+| `js/core.js` | `$`, event bus, shared state, localStorage, time-zone formatting, fetch wrappers, data meter, pollers, shared geometry, local sunrise/sunset. |
+| `js/nexrad.js` | WSR-88D site table and nearest-site lookup. |
+| `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
+| `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
+| `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
+| `js/mapview.js` | Leaflet map lifecycle, NWS warning polygons, storm-motion annotation, OSM town labels. |
+| `js/radar.js` | Radar products, history scrubbing, staleness, storm motion, auto-poll, cost estimates, and the verified GIBS source adapter. |
+| `js/goes.js` | Independent, opt-in GOES cloud overlay lifecycle, controls, opacity, status, and pricing. |
+| `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
+| `sw.js` | Offline app shell. |
+| `selftest.html`, `tests/` | Deterministic browser checks plus Node/Python lifecycle, service-worker, accounting, radar, satellite/solar, and server-hardening regressions. No upstream requests. |
+| `run.cmd` | Double-click launcher: serves the folder and opens a browser. |
+| `manifest.webmanifest`, `icons/` | Install metadata and app icons. |
+| `vendor/` | Leaflet 1.9.4 (BSD-2-Clause), MapLibre GL 5.24.0 (BSD-3-Clause), and Leaflet-MapLibre binding 0.1.3 (ISC), with retained licence files. |
+
+Scripts load in dependency order via `defer` and hang off a single `window.WX`.
+Modules talk to each other through `WX.on` / `WX.emit` rather than reaching into
+one another: `location`, `alerts` (the list changed, for any reason — and it
+carries only the *unexpired* alerts), `alerts:checked` (a network check actually
+succeeded — the one to listen to before spending anything), `alerts:new`,
+`radar`, `map`, `map:click`, `map:viewchange`, `map:viewsettled`, `timezone`, `saved:changed`,
+`goes`, `tiles:measured`, `data:cap` / `data:uncap`.
+
+**Anything that `await`s and then touches shared state must re-check that the
+world hasn't moved.** The user can switch product, change location, unload the
+radar or pan the map mid-request, and a superseded call finishing last will
+otherwise overwrite the winner. `radar.js` uses a `loadGen` ticket for this and
+`showFrame` a `showSeq` one; `alerts.js` and `conditions.js` compare against the
+coordinates they were fetched for.
+
+Boot order matters in one place: `location.initUI()` runs before
+`alerts.initUI()`, because the alert cache is only valid for a known location.
+
+## The interface
+
+Three fixed rows — title bar, workspace, timeline — with the workspace split
+into a side panel and the map. (A fourth row appears under the timeline once you
+buy the hourly strip, and not before.) Everything the app can do is visible at
+once: no tabs, no sheets, no modes. Hunting through drawers during severe weather
+is the wrong kind of interface, and a desktop window has the room not to.
+
+### Three rules the visual design follows
+
+They are worth stating because each replaced something that actively did not
+work, and any restyle should keep them. The full reasoning is at the top of
+`css/wx.css`.
+
+1. **The accent is cool; the warnings are warm.** The interface used to be amber
+   on olive-black — every border, label, button and heading — while also needing
+   yellow, orange and red to mean Moderate, Severe and Extreme. The warnings had
+   nothing to stand out *from*. Chrome is now blue-grey with one sky-blue
+   accent, and the warm half of the palette belongs to severity alone. Your own
+   location marker and the storm-motion track moved off amber for the same
+   reason. A selftest case fails the build if a chrome token is ever set to a
+   severity colour.
+2. **Monospace is for data, not for prose.** Everything used to be monospace at
+   9–11px, including the explanatory notes that are most of the point of this
+   app. Those are now sans at a readable size; monospace is kept for clock
+   times, byte counts, coordinates, temperatures and table figures — values
+   compared down a column or updated in place, where tabular figures stop the
+   layout twitching every 30 seconds. The faintest text step was measured at
+   4.37:1 against the panel and is now 5.5:1, and a selftest case holds it
+   above AA on every surface it can land on.
+3. **Hierarchy by weight, not colour alone.** ALERTS carries life-safety
+   information and DATA carries a byte counter, and they used to look identical.
+   A running Severe-or-worse warning now marks the ALERTS header itself, so the
+   control you would open carries the same weight as the thing behind it.
+
+- **Title bar** — location with a **Change location** button (it reopens the
+  side panel if collapsed and focuses the first usable location field), the age
+  of the radar frame on screen, session data used, connection state, the
+  situation-summary preview and keyboard help. Frame age is green under 15
+  minutes, amber past that, red and marked STALE past 30. GOES reports its
+  separate observation time and age beside its overlay controls; see
+  [Two traps in the GIBS feed](#two-traps-in-the-gibs-feed).
+- **Side panel** — Location, Alerts, Current conditions and Data budget as
+  collapsible sections (`<details>`, so folding is free and remembered). `[`
+  collapses the whole panel. Each section leads with its result, age, price and
+  refresh action; preferences sit in a named **settings** disclosure (Alert
+  settings, Conditions settings, Radar settings, Data details) whose collapsed
+  label still says what is in force, e.g. "Every 10 min" or "Paused at cap".
+  Collapsing a disclosure never stops polling or changes consent.
+- **"Weather not checked" card** — after a place is chosen or restored, the map
+  shows *Weather not checked for [place]* with separately priced **Check alerts**
+  and **Show radar**. Restoring a location never downloads weather by itself; the
+  card steps aside once something has been checked.
+- **Layer status strip** — a compact on-map line per layer (Radar, Satellite)
+  names loading, source time and age, degraded/failed imagery and cap pauses
+  while Layers is closed. Clicking it opens Layers.
+- **Results, failures and retries** — every paid action shows a stable loading
+  label, "Still waiting…" after a slow response, a plain-language failure that
+  says whether older data is still shown, and a priced Retry. HTTP and timeout
+  detail sits behind **Details** rather than in the prose. Radar and GOES loads
+  can be cancelled.
+- **Saved places** — up to eight, each with a local nickname you can rename. A
+  full list asks which place to replace; a removal offers **Undo removal**.
+  Saved-place alerts are a one-off check: each row says *No active NWS alerts*,
+  names the alert, or says *Could not check*, with **Read details · free** (the
+  already-downloaded result, without moving the map) and a separate **View this
+  location**.
+- **Forecast and hourly** — the first Show is priced; Hide/Show afterwards is
+  free, and Refresh is a separate priced action. Every period carries its date
+  and the forecast's issue/retrieval provenance, expired periods are marked, and
+  a unit change keeps a hidden strip hidden. Hourly cells open a keyboard-
+  reachable detail with the chance of precipitation.
+- **Layers menu** — a familiar control in the map's lower-left corner holds the
+  street map, radar and optional GOES cloud overlay. Radar and GOES can be on
+  alone or together, with GOES beneath radar. Secondary playback and opacity
+  settings stay folded until needed. The street-map row reports `on`, `paused`,
+  `off`, or `unavailable`; a checked switch therefore no longer implies that a
+  data-gated wide view is already on screen.
+- **Four ways to set a location** — search an address or place name (through a
+  configured Nominatim proxy), click a point on the map (`P`, then click; `Esc` cancels),
+  GPS, or type coordinates into the labelled Latitude/Longitude fields. Invalid
+  input marks the field that needs correcting without clearing either value or
+  moving the map, and Cancel keeps the current place. Coordinates remain local. If the place has no name,
+  a separate **Name this location · ~1 KB** button explains that it will send
+  the precise coordinates to Nominatim; only that explicit press does so.
+  The actual map opens as soon as a location is set, so map picking remains
+  available whether radar and GOES are on or off.
+- **Map** — zoom, recentre and refresh float top-right. A Severe-or-worse alert
+  paints a strip across the top of the map itself, because the panel can be
+  collapsed and a tornado warning must not be collapsible. If a wide street-map
+  view would cross the quiet data allowance, the map shows a faint zero-network
+  grid and a persistent priced choice to load that view or zoom back in; it
+  never falls through to an unexplained black surface.
+- **Timeline** — radar transport controls, scrubber, source time and layer caption
+  across the bottom. Under the scrubber, one mark per frame: filled where the
+  tiles are already held and revisiting is free, hollow where reaching that
+  frame would spend, dimmed outside the loop window that playback will actually
+  use. It is drawn from the same map of loaded layers the loop price is
+  computed from, so the picture and the figure in DATA cannot disagree.
+  Beside the time, **Latest available** or **History · [time]** says which frame
+  you are on; the **Latest available** button returns to the newest known frame
+  without a metadata request. Loop length, the loop's time range, storm motion
+  and help for the frame marks live under **Playback and motion**.
+
+Radar and GOES both stay off until you ask for them, and each has its own price
+before it spends — see [Keeping the data down](#keeping-the-data-down).
+
+Every control names its shortcut in its tooltip. `?` lists them all, and that
+list is generated from the same table the keyboard handler dispatches from, so
+the two cannot drift apart:
+
+| | |
+| --- | --- |
+| `R` | show / hide radar |
+| `1` `2` `3` | radar: composite / single-site / velocity |
+| `4` `5` | show satellite clouds (GOES): visible / infrared |
+| `←` `→` | step history frame |
+| `Space` | play / pause the loop |
+| `+` `−` | zoom |
+| `C` | recentre on your location |
+| `M` | measure storm motion |
+| `P` | pick a location on the map |
+| `A` | check alerts now |
+| `W` | refresh conditions |
+| `L` | toggle town names |
+| `S` | preview a situation summary |
+| `[` | toggle side panel |
+| `?` | this list |
+| `F5` | refresh visible weather layers (works even with a dialog open) |
+| `Esc` | close the innermost dialog, detail or menu, or cancel picking / measuring |
+
+### Three radar products
+
+`1` **composite** — RainViewer's national mosaic. Works worldwide, has ~2 hours
+of past frames you can scrub and loop, and is the only product with history.
+Native tiles stop at zoom 7, so close-in views are upscaled and look soft.
+
+`2` **site** — base reflectivity (`N0B`) from a single NEXRAD via IEM. Native to
+zoom 9, so it stays sharp exactly where the composite goes blurry, and it shows
+one radar's real coverage: the cone of silence overhead, the shadow behind
+terrain. One scan only, no history.
+
+`3` **velocity** — storm-relative velocity (`N0S`) from the same site, for
+spotting rotation. Also one scan only.
+
+Both single-site products offer a picker of nearby sites, and walk outward
+automatically if the nearest one isn't publishing.
+
+There is one deliberate browser-safety limitation: IEM currently sends an HTTP
+`Date` header but does not expose it to cross-origin JavaScript. Because the
+one-hour safety cutoff cannot be proven from the device clock, an ordinary
+direct-browser IEM request is refused before tiles are drawn. SITE and VELOCITY
+can render only when the metadata response provides a readable source clock
+(for example if IEM changes its CORS headers or a future same-origin radar proxy
+is added). The composite remains usable with an explicitly unverified age
+because it is a labelled history product.
+
+### Two satellite products
+
+`4` **visible** — GOES ABI band 2, 0.64 µm "red visible". Reflected sunlight:
+the sharpest thing ABI measures and the closest to what your own eye would see
+from orbit, in grey. Bright is cloud, snow or sand; dark is ocean, forest or
+unlit ground.
+
+It is genuinely black at night, because there is no sunlight to reflect. That
+is a correct picture, but a black rectangle is indistinguishable from a broken
+layer, so the caption says `NIGHT SIDE, NO SUNLIGHT TO SEE` and the panel note
+points at INFRARED. Both come from the locally computed sun position, which
+costs nothing.
+
+`5` **infrared** — GOES ABI band 13, "clean" longwave infrared. Emitted
+radiation rather than reflected, so it reads the same day or night: bright is a
+cold cloud top, which usually means a tall one, and dark is warm ground.
+
+**GeoColor is deliberately not used.** It is the best-looking GOES product GIBS
+publishes and the obvious first choice, and its daylight side is real. After
+dark, though, it composites a *static* city-lights base map under the infrared:
+lights that are not being observed, that do not go out in a blackout, and that
+would sit on a map which refuses to draw a radar scan it cannot date. Painted-on
+content is the same error as a stale raster wearing better clothes.
+
+Both come from **NASA GIBS** and both are cloud imagery rather than
+precipitation — they see the storm's anvil where radar sees its rain. The
+overlay intentionally shows one latest verified snapshot; radar alone owns the
+history timeline, so stepping it cannot silently change a second observation
+clock.
+
+GOES-East or GOES-West is proposed from your longitude and can be overridden.
+Anywhere west of about 105°W, GOES-West sees the ground more squarely, and the
+difference is not subtle: it is the difference between upright cloud tops and
+ones smeared over sideways by the viewing angle.
+
+GOES is an independent, off-by-default underlay beneath radar and above the
+street map. Its band, satellite, opacity, observation time, age, refresh action,
+status and price all live with its switch. That keeps the radar timeline and
+title-bar age unambiguous while still allowing cloud and precipitation to be
+compared on the same map.
+
+### Two traps in the GIBS feed
+
+GIBS was chosen over several closer-to-hand satellite sources for one reason,
+and it is the same reason the IEM products above are fenced off so carefully.
+
+1. **The source says, readably, what it just served.** Imagery is addressed by
+   timestamp in the URL, an unavailable time answers a clean 404 rather than
+   quietly serving something else, and the response echoes back
+   `Layer-Time-Actual` — a header GIBS explicitly names in
+   `Access-Control-Expose-Headers`, so browser JavaScript can actually read it.
+   A frozen raster cannot arrive here wearing a current label the way
+   `TBW/N0U_0.png` does.
+
+   The freshness probe is therefore a **HEAD** against a single tile: the
+   headers carry the answer and no body crosses the wire, which makes it the
+   cheapest metadata request in this app. Two consequences are easy to miss and
+   are commented where they live. `core.js` must not charge the meter a HEAD's
+   `Content-Length` — that figure describes the body a GET *would* have
+   returned, tens of kilobytes for an exchange of headers. And the empty body
+   still has to be drained, or the tracked-fetch wrapper never settles its
+   timeout and the connection indicator sits at "fetching…" until it reports a
+   failure that never happened.
+
+2. **The newest time it names is a high-water mark, not a promise.** This is the
+   one that costs an afternoon. `default` advances to a new ten-minute slice as
+   soon as GIBS begins writing it, so the newest *stated* time regularly cannot
+   be fetched: measured on 2026-08-23, the service reported `02:20Z` as its
+   latest GeoColor while an explicit request for `02:20Z` answered 404 at every
+   zoom, and `02:10Z` was served at one tile and 404 at its neighbour.
+
+   Finding that out by asking for the tiles is the expensive way to learn it.
+   Resource Timing cannot see an HTTP status, so each 404 tile would be charged
+   to the meter as a whole tile — hundreds of kilobytes of invented spend, in
+   the one part of this app that must never overstate what it took. So the walk
+   back happens on HEADs against the exact tile the layer is about to request,
+   stepping back along the source's own ten-minute grid until one is genuinely
+   being served. The observed lag is remembered per layer so a poll costs two
+   probes rather than five, and the walk starts one slice fresher than
+   remembered so a lag that shortens is recovered rather than locked in.
+   Measured against the live service: two HEADs on a good load, five on a bad
+   one, about 1.4 KB and 3.5 KB respectively.
+
+   When the drawn frame ends up behind what the source advertises, the caption
+   says so and by how much, rather than letting the picture be quietly older
+   than the service claims to have.
+
+What GIBS does not give us is a readable clock — `Date` is sent but not exposed
+— so satellite age is measured against your device and labelled `unverified`,
+exactly as the composite is. Frame *identity* is source-owned; only the
+arithmetic turning it into "42 min old" is ours.
+
+Satellite also gets its own staleness thresholds, and not as a courtesy. GIBS is
+a near-real-time archive rather than a live feed and runs 25–60 minutes behind,
+before the walk back steps further again. Judged against the radar's 30-minute
+STALE line, every healthy satellite frame would be painted red — which is how a
+warning colour stops meaning anything.
+
+### The loop
+
+Frames are kept alive once loaded and shown by flipping opacity, so playback is
+a compositor operation rather than a teardown and rebuild of a tile layer —
+that rebuild was what made it stutter. A second pass through the loop runs at a
+measured 628 ms per frame with ±6 ms of variance and fetches nothing at all.
+
+The catch, and the reason this isn't just "preload everything": a tile layer
+that's on the map still requests tiles when the view moves, even at zero
+opacity. Thirteen cached frames would mean thirteen frames' worth of traffic
+every time you pan. So `map:viewchange` fires on `movestart`/`zoomstart` —
+before Leaflet asks anyone for tiles — and drops every cached frame but the one
+on screen. Panning costs one frame, not thirteen, and the timeline's cost
+readout goes back to telling you what refilling the loop would cost.
+
+The other catch is the price. Thirteen frames at the worst-case tile weight is
+**over 4 MB** from a single press of `Space` — most of a monthly allowance, on
+the sort of connection this app exists for. So the loop has a length: last 4
+frames (the default), last 8, or every frame the feed offers. Four frames is
+about 1 MB and still shows you which way the line is moving. The scrubber always
+reaches every frame regardless, because scrubbing costs one frame at a time.
+
+### Storm motion
+
+`M`, then click a cell, step a frame or two, and click the same cell again. The
+app measures the two points against the two composite-generation timestamps and reports approximate speed,
+heading, and how long until it reaches you — with the track and the projection
+drawn on the map. It costs nothing: both frames are already loaded and already
+paid for.
+
+It refuses rather than guesses. Two clicks on the same frame, or within 1.5 km of
+each other, produce an explanation instead of a number. If the cell is heading
+somewhere else it says so, and if it passes more than 15 km to the side it gives
+the closest approach rather than pretending it arrives. The reading is a
+straight-line projection of two points you picked — the app says that too, every
+time, because storms turn, grow and die. RainViewer's timestamp is when it
+generated the composite, while contributing radar images can be from different
+times. The map, caption and motion result now say this explicitly; speed and
+arrival timing are estimates, not exact valid-time calculations.
+
+Deliberately manual: automatic cell tracking would mean correlating two upscaled
+rendered images and reporting a number nobody could stand behind.
+
+## Data sources
+
+| What | Where | Notes |
+| --- | --- | --- |
+| Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
+| Conditions | `api.weather.gov` points → stations → observations | ~7.5 KB the first time or after the 7-day metadata TTL, ~2.5 KB after. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
+| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
+| Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
+| Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. |
+| Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Direct browser responses currently lack a readable source clock, so the app refuses imagery rather than trust the device clock. |
+| Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
+| Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The Leaflet/MapLibre adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
+| Town names | OpenStreetMap Overpass | Opt-in, zoom ≥ 11 only. Three mirrors, tried in turn. |
+| Place search / naming | Configured Nominatim proxy | ~0.5 KB search / ~1 KB reverse. Explicit, cached, one 1.2 s in-document queue; reverse sends precise coordinates. Direct public Nominatim traffic is always disabled. |
+
+### Provider and distribution limits
+
+The map carries always-visible linked attribution for OpenFreeMap, OpenMapTiles,
+OpenStreetMap/ODbL, RainViewer, IEM/NWS and NASA GIBS/NOAA GOES. The vendored Leaflet, MapLibre GL and
+Leaflet-MapLibre binding licenses are retained under `vendor/`.
+
+The project is intentionally personal, educational and low-volume, matching the
+free RainViewer API's stated scope, and carries its required visible linked
+credit. Any future commercial or high-volume distribution must obtain terms
+from RainViewer or use a replacement source.
+Public Nominatim requires identification, caching and an aggregate maximum of
+one request per second. The app therefore never calls the public endpoint
+directly. A served deployment must expose a compliant reverse proxy at a
+**same-origin, non-root path** (for example `/nominatim`) and store that path with
+`localStorage.setItem('wxscope.geocoderEndpoint', JSON.stringify('/nominatim'))`
+in the served app's developer console. A deployment may instead define
+`window.WX_NOMINATIM_ENDPOINT` in a same-origin external configuration script.
+The shipped CSP intentionally rejects configured
+cross-origin proxy hosts; `serve.py` already permits same-origin paths via
+`connect-src 'self'`. Under `file://`, an explicit identifying HTTPS proxy URL
+is allowed because there is no same-origin server path. The proxy operator—not
+the browser app—must provide upstream identification, shared throttling and
+repeat caching.
+
+NASA GIBS imposes no key or registration and asks for acknowledgement, which the
+map attribution and the sidebar footer both carry. The underlying GOES ABI
+imagery is NOAA's and is public domain. GIBS does ask clients not to hammer it:
+this app makes at most three small HEAD probes per load and two per poll, draws
+tiles only for the current view, and never polls in a background tab.
+
+NWS also documents an application-identifying User-Agent requirement, but web
+pages cannot set that forbidden header. Direct browser access preserves the
+copy-and-open/hotspot architecture and is the owner's accepted choice for this
+low-volume personal project. A proxy is deliberately not part of this build; a
+future distribution requiring strict application identity would have to revisit
+that portability tradeoff. See [AUDIT.md](AUDIT.md).
+
+### A trap in the NWS conditions chain
+
+Reaching an observation takes three hops, and the middle one is a bear trap: the
+gridpoint's station list is **43 KB** of GeoJSON describing 56 stations when all
+you want is the nearest. `?limit=1` returns the same first entry in 2.5 KB — a
+17x saving, and it is the difference between conditions being affordable here
+and not. Both setup hops are cached in localStorage per location for seven days.
+A station/forecast 404 or 410 invalidates and re-resolves the mapping; the UI
+quotes that higher retry ceiling before the action.
+
+That same `/points` response carries the location's IANA time zone, which is the
+only free way this app can know it — so every clock in the interface reads in the
+weather's zone rather than the browser's, and says which zone that is when it
+differs from yours. Watching a storm two zones away, "until 4:15 PM" meaning
+4:15 *there* is not a nicety. The sunrise and sunset below print in that zone
+too.
+
+### The one thing in CONDITIONS that costs nothing
+
+Sunrise, sunset and how much light is left are computed from your coordinates
+and the clock — no request, no cache, no cap. They appear the moment a location
+is set, before you have paid for a single observation, and they keep working
+with the network down.
+
+They earn the space twice. Sunset is a real planning fact during severe weather:
+a storm arriving after dark is a different problem from the same storm at 3pm.
+The GOES overlay needs the same answer because the visible band is genuinely
+black after dark; its status can say that immediately and point to infrared.
+
+Inside the polar circles the sun may not cross the horizon at all, so the line
+says which case it is rather than printing a time that does not exist.
+
+### Three traps in the IEM feed
+
+Worth knowing before you touch `radar.js`:
+
+1. **Site ids drop the country prefix.** IEM wants `TLX`, not `KTLX`
+   (`WX.nexrad.iemId`). Ask for an id it doesn't know and it returns a
+   **transparent tile**, not a 404 — so the map looks like clear skies.
+2. **The legacy product codes are frozen, not dead.** `N0U` (base velocity) and
+   `N0Q` (base reflectivity) still serve images; `TBW/N0U_0.png` was last
+   modified in September 2022 and renders a perfectly convincing picture of that
+   day's weather. Live products are `N0B` (base reflectivity) and `N0S`
+   (storm-relative velocity).
+3. **The `_0` suffix is not an index into history.** It looks like one, and the
+   obvious next step is a velocity loop. There isn't one to build: `N0S_1.json`
+   is a 404 and the `ridge::TLX-N0S-1` tile comes back *byte-identical* to `-0`
+   — the same current scan under a different name, which is exactly the kind of
+   plausible-but-wrong this feed specialises in. Single-site products are one
+   scan, always, and the timeline is disabled for them on purpose.
+
+Because of the first two, a single-site product is never drawn without a
+timestamp from the source's metadata JSON, and never drawn if that timestamp is
+more than an hour old. That hour must be measured against the *source's* clock,
+not your computer's — a machine an hour slow would otherwise accept and draw a
+two-hour-old scan. HTTP `Date` is not CORS-safelisted; current direct IEM
+responses do not expose it, so the app stops after the first metadata probe and
+refuses the imagery. If a readable source clock is available, implausibly future
+or old scans are still refused outright.
+
+If the nearest site isn't publishing, the resolver walks out to the next one (up
+to three probes) before giving up and telling you nothing is available. Empty is
+better than plausible-and-wrong. But "the source says there is nothing" and "the
+source did not answer" are different sentences, and the app says which: a
+connection or server failure stops after one probe, backs the poll off, and
+leaves the last confirmed scan on screen marked UNCONFIRMED with its own age
+still running, until it ages past the hour like any other.
+
+`KCRI` is deliberately absent from the site table: it's the Radar Operations
+Center's research testbed at Norman, carried by no public product feed, and it
+sits 26km from downtown Oklahoma City — close enough to win "nearest site" for
+the entire metro.
+
+## Alerts that age
+
+An alert is a thing with an end time, and this app is built to be left open on a
+bad connection — so the list ages itself on screen, every 30 seconds, without
+asking the network. Each alert carries a live countdown; when it runs out it
+greys, marks itself ENDED, stops counting toward the badge and the tab title,
+releases the on-map banner, and is dropped from the polygons drawn on the map.
+The radar has always refused to show a picture without its age. This is the same
+rule applied to the text.
+
+A check that fails is not a check that found nothing. If the last good answer is
+still defensible it stays on screen, but *everything* moves with it — the list,
+the badge, the tab title, the on-map banner, the polygons and the copied summary
+all say unconfirmed and all date themselves from when that answer was confirmed,
+never from the attempt that just failed. If there is nothing defensible left,
+they clear together rather than letting one of them keep speaking.
+
+Screen readers get their own announcement of that, separate from what is on
+screen. The visible countdowns tick every 30 seconds; announcing on every tick
+meant a tornado warning interrupting twice a minute for hours, so announcements
+fire only when the alerts themselves, their severity, or their confirmation
+state actually change.
+
+The same discipline applies to the buttons that spend money. Checking the
+watchlist, loading the forecast and loading the hourly strip each say that they
+started and then report their result — a count, or the reason it failed — so
+that an action you paid for is never answered only in pixels. They announce from
+the button press and nowhere else, which is what keeps the ticking content in
+those same panels quiet.
+
+The panel also shows what was already in the payload and previously discarded:
+the counties and zones the alert covers (`areaDesc`), its onset if it hasn't
+started yet, and its urgency and certainty. None of that costs a byte more, and
+the county list in particular answers "does this cover me" without loading a
+single map tile.
+
+**Watchlist.** The place you actually want to know about is often somewhere you
+are not. The watchlist checks your saved places in one go — priced up front at
+~2.6 KB each — and reports what is active at each without moving your location,
+your alert list, your cache or your map. It is read-only by construction and
+one-off by design: nothing is tracked in the background.
+
+## Keeping the data down
+
+This is the constraint the whole app is built around, so it shows up in ten
+places:
+
+1. **Weather imagery is opt-in.** The map, warning polygons and location pin
+   stay available after a location is chosen, but neither radar nor GOES loads
+   until its own control is enabled. Hiding radar does not destroy the map or
+   the independent GOES overlay. Each layer quotes its own tile cost.
+1. **So is the basemap, view by view.** Panning and zooming are gestures rather
+   than buttons, and for a long time they were the one thing here that spent
+   without quoting a price — and the only source that ignored the cap outright.
+   The street basemap is now a snapshot bought for one view: move the map and it
+   is dropped, a close-in view is bought back automatically because it is a few
+   tiles, and anything expensive waits behind an on-map button that names the
+   price. The refused state has its own patterned surface and explanation, so a
+   zero-network choice cannot be mistaken for a failed black renderer.
+
+   The renderer uses 512px vector tiles and the Leaflet binding drives MapLibre
+   at `Leaflet zoom - 1`: displayed z4 fetches broad source-z3 tiles, displayed
+   z8 fetches source z7, and source-z8 overzoom begins after displayed z9. The
+   quote, DATA panel and meter all use that same contract. Re-sampling the live
+   2026-08-23 planet build on 2026-08-26 found 115–536 KB source-z3 tiles across
+   cities and ocean, so a flat z8 average materially undercounted the broadest
+   views. Per-zoom cautious averages and ceilings now replace it. The threshold
+   also scales with what is left under your cap, so a nearly exhausted cap asks
+   about views it would otherwise wave through. If you would rather not have it
+   at all, one switch turns the basemap off and radar, warnings, town names and
+   your location marker carry on without it.
+2. **Prices on everything, before you pay them.** The Layers menu quotes
+   GOES before its switch is enabled; the DATA panel keeps separate radar and
+   GOES rows plus the combined cost of moving the active map layers, filling
+   the loop, each new radar scan, reading conditions and checking the watchlist.
+   The timeline shows the
+   loop price next to the play button, switching to a green "loop cached" once
+   it's free. All of it recalculates on resize, zoom, pan and product switch.
+
+   The figures come from `renderCosts` in `radar.js`, and two things have to be
+   right for them to mean anything. `maxNativeZoom`: RainViewer's pyramid stops
+   at zoom 7, so past that a *single* radar tile is stretched across the whole
+   window — counting screen tiles overstates radar cost by more than 10x. And
+   the per-tile weight has to be for the **512px** tiles the app actually
+   requests: measured 84-92 KB over active weather against 27 KB for the 256px
+   equivalent, so a 256px figure understates a stormy view fourfold. They are
+   worst cases, so reality comes in under them.
+3. **An honest estimated data meter.** None of these APIs sends
+   `Timing-Allow-Origin`, so resource timing reports `transferSize: 0` and the
+   obvious measurement — `arrayBuffer().byteLength` — gives the *decompressed*
+   size. For a gzipped NWS response that is 13,140 bytes against 2,473 actually
+   transferred, a 5.3x overcount that trips your cap on bytes you never spent.
+   `Content-Length` is CORS-safelisted and therefore readable, so it is used
+   whenever the server sends one; only chunked responses fall back to a
+   compression estimate. Browser privacy also hides whether HTTP cache supplied
+   a cross-origin response, so `≈` marks totals that cannot be proven as wire
+   bytes. Tiles without observable transfer size use per-source averages.
+   Redisplaying a tile the browser already has costs nothing and is counted as
+   nothing — but that is a statement about one request, not a permanent licence.
+   If the same tile is later reported as a genuine transfer, it is charged
+   again, because browser caches do not promise to keep anything forever and a
+   cap that assumed otherwise would undercount exactly the traffic it bounds.
+
+   Note that those tile averages and the worst-case weights in `radar.js`
+   deliberately differ — one answers "what has this cost", the other "what could
+   this cost".
+4. **Spend broken down by source.** The DATA panel names who took the money:
+   `basemap ≈1.7 MB · IEM ≈600 KB · NWS 12 KB`. Which feature is expensive
+   is otherwise guesswork.
+5. **Totals that survive reloads and multiple tabs.** Session, today and this
+   month. The first two
+   were one number that reset every time you opened the app, which meant the cap
+   measured against it reset too — a guard that forgets is not a guard. Today and
+   this month persist as additive per-document ledger records. Every tab sums the
+   current epoch, observes peer storage changes, and shares the cap state; Web
+   Locks compact records without lost updates, while browsers without Locks keep
+   one cumulative owner record per document. Totals flush on page hide/close and
+   roll over on their own, including for a window left open past midnight.
+6. **A cap, on the session or on today.** Optional, in the DATA panel. Crossing
+   it stops every recurring fetch (including town-label requests), unticks the poll boxes and says so — naming
+   which scope tripped and how it clears. Manual actions still work: it's a guard
+   against a silent drip, not a lockout. Coming back under it restarts exactly
+   what was running, and claims only what actually restarted. A daily cap also
+   schedules its own midnight re-evaluation, so it clears without a fetch.
+7. **Optionally, real tile sizes instead of averages.** The tile servers will
+   tell you the true size when `Content-Length` is readable. RainViewer sends
+   it, but only if the tile is asked for a second time; OpenFreeMap vectors and
+   IEM remain estimates when browser timing hides the encoded size. An
+   `<img>` request and a `fetch()` request are not guaranteed to share a cache
+   entry. That is a real, if small and bounded, cost — and since it is real, each
+   probe is charged to the totals as an estimate rather than quietly excluded
+   from the accounting the opt-in exists to protect. What the sample costs is
+   kept separate from the sample itself. So it is a checkbox that is off by
+   default, it stops after three samples per source, the result persists
+   forever, and the label says what it may cost. IEM sends no `Content-Length` at
+   all, so it stays on the estimate and the panel says so.
+8. **Polls that fetch metadata, not pictures — and that adapt.** The radar poll
+   pulls a ~1 KB frame list and only requests tiles when the underlying scan
+   actually changed. While a Severe-or-worse alert is active, both pollers
+   tighten (radar to 60 s, alerts to 3 minutes) and say why in the panel; they
+   never loosen past what you asked for. A failing poll backs off, doubling up to
+   8x rather than hammering a dead connection every interval forever, and the
+   panel reports that too. Everything recurring runs through `WX.Poller`, which
+   skips ticks while the window is in the background and catches up once on
+   return.
+9. **Tiles only when the view settles, and a cached shell.** Every tile layer
+   sets `updateWhenIdle` / `updateWhenZooming: false`, so dragging across the map
+   fetches the destination rather than every position along the way. The service
+   worker answers shell requests purely from cache — no background revalidation,
+   which used to mean 18 conditional requests per launch that the meter couldn't
+   even see.
+
+The service worker caches **only** the shell, and only after the user chooses the
+priced offline-copy action. Worker registration itself fetches no shell assets.
+Publication is atomic: one failed response or cache write removes the new partial
+destination and leaves the previous complete cache byte-for-byte intact. Cache
+names include the registration scope and build, and cleanup touches only older
+generations owned by that scope; an older worker cannot delete a newer build or
+a sibling deployment's cache. One durable operation id/reservation follows an
+install across retries or reloads, so joining a slow worker flight cannot charge
+the ~2.5 MB reservation twice. “Offline shell ready” appears only after the active
+worker verifies every shell entry. Update reload is exposed only after the new
+worker controls the page, followed by another readiness verification. Radar tiles and alert payloads are
+never cached there — a weather app serving yesterday's data out of a service
+worker is worse than one that admits it's offline. Alerts do get a deliberate
+6-hour localStorage cache, shown with its age attached and with every countdown
+still running, so a failed check falls back to the last known picture instead of
+an error.
+
+## Working on it
+
+**If you are about to change code, read [HANDOFF.md](HANDOFF.md) first.** It
+covers the invariants that keep this correct (especially the rule about
+re-checking state after every `await`), the traps in each upstream feed, and the
+list of bugs already fixed so they don't come back.
+
+The historical remediation records and remaining provider-owner decisions are
+in [AUDIT.md](AUDIT.md). [FIXLIST.md](FIXLIST.md) is the live issue tracker: the
+per-item status of the 2026-09 H/I/J findings and Q usability work, the
+verification evidence, and the manual checks that remain.
+
+Serve with `serve.py` (which `run.cmd` and `launch.json` both use), not
+`python -m http.server`. It sends `Cache-Control: no-cache`, a restricted CSP,
+and a SHA-256 content `ETag`. `If-None-Match` is authoritative, so bytes changed
+twice within one filesystem timestamp cannot be validated as unchanged.
+`no-cache` means "revalidate", not "don't store": unchanged files still return
+a small 304. Argument parsing happens only in `main()`, and `--open-browser`
+opens the page only after the server has bound successfully.
+
+The service worker also serves an opted-in shell cache-first, so the page can be
+older than the server. Explicit shell copying uses `cache: 'reload'`, so a new
+shell build cannot bake in a stale file. The app waits for `controllerchange`
+before offering/performing the update reload, then verifies the controlling
+worker's shell state. Bump `SHELL_BUILD` in `sw.js` when you ship shell changes.
+
+Open `selftest.html` (served, not over `file://`) for deterministic checks:
+pure functions, high-risk cap/race/unit/clock regressions, accessibility
+semantics, and whether every `$('…')` in the JS resolves against the real
+markup. Run `tests/verify.ps1` for syntax plus UI boot, fake-clock lifecycle,
+service-worker, offline-shell budget, cross-tab/occurrence accounting, fetch-body
+lifetime, location races, conditions ownership, map schema/cap behavior, radar
+lifecycle/tile health and HTTP-server tests. In particular, the D-series
+regressions live in `alerts-regression`, `location-races`,
+`conditions-state-ownership`, `cross-tab-accounting`, `fetch-body-lifetime`,
+`mapview-safety`, `radar-lifecycle`, `ui-service-worker` and the expanded
+service-worker/server harnesses. The shell-budget check prints the measured shell size and how
+much headroom is left under the figure the offline-copy button quotes, so a
+vendor or icon update cannot quietly erode it. These touch no upstream weather service. They are not a substitute for
+testing against the live app — the interesting failures here are all third-party
+feed behaviour — but it catches the class of mistake that used to need a careful
+read of eight files.
+
+Two Playwright suites drive a real Chromium/Edge against `serve.py 8781`; they
+are outside `verify.ps1` because they need a browser:
+
+```bash
+python serve.py 8781
+node tests/ux-browser.test.js
+node tests/accounting-browser.test.js
+```
+
+`ux-browser` fulfils every provider request with a fixture and checks the user
+flows and desktop layouts (1280×720 down to 320×256), writing screenshots and
+`report.json` to `.work-backlog/ux-browser/`. `accounting-browser` uses two real
+tabs and a real service worker against the local server only: shared usage and
+cap events, rollover, and one offline-copy install billed once and reloaded
+offline. Both look for `playwright` on the module path, then in the bundled
+Codex runtime, and use `WX_BROWSER_BIN` or a local Chrome/Edge.
+
+To wipe the slate completely:
+
+```js
+navigator.serviceWorker.getRegistrations().then(r => r.forEach(x => x.unregister()))
+```
+
+## Why not a native app
+
+The app is a map, a handful of HTTP fetches, and some text. Nothing here needs
+platform APIs — geolocation, fullscreen, install-as-desktop-app, offline caching
+and desktop notifications are all available to a PWA, and the notification
+checkbox in the ALERTS panel uses the last of those. Going native would mean a
+toolchain, a signing certificate and an installer, and it would cost the property
+that matters most: a single folder you can copy to a machine and open with no
+install at all.
+
+The one genuine gap is **alerting while the app is closed** — a PWA can't wake
+itself. If that becomes a requirement, the honest answer is a small background
+service that owns a push subscription, not a rewrite of this.
+
+## Possible next steps
+
+- **Lightning.** Genuinely useful next to reflectivity, and the obvious gap in
+  what's on the map. No free tile source found so far that permits this use.
+- **A second opinion on the composite.** RainViewer is a single point of failure
+  for the only product with history. A fallback mosaic would need the same
+  timestamp-and-staleness treatment before it went anywhere near the map.
+- **Warned-area filtering in the watchlist.** It currently reports every active
+  alert per place; "only tell me about Severe and above" is a one-line filter and
+  a real preference.
+- **Per-place time zones in the watchlist.** The main view is zone-correct now,
+  but watchlist results still print in the active location's zone.
+
+- **A light theme.** The palette is now tokenised in one `:root` block, so this
+  is a second set of values rather than a rewrite — but every contrast figure
+  above would need re-measuring, not assuming.
+- **Charging failed tiles honestly.** Resource Timing cannot see an HTTP status,
+  so a 404 tile is metered as a whole tile from any source. The satellite walk
+  back sidesteps it with HEADs, but during an outage the meter still overstates
+  what an all-erroring layer cost. Leaflet knows which tiles failed; the
+  occurrence ledger would need to accept that as evidence.
+Deliberately not done: a velocity loop (the source publishes no history — see
+the third IEM trap), a bundler, and any phone layout.

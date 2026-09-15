@@ -1,0 +1,11 @@
+# Every text file in this project is already LF (run.cmd included, and it
+# works). Keep it that way on every machine so diffs never show line-ending noise.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+
+# Vendored third-party libraries: stored byte-for-byte (leaflet.css ships with
+# CRLF, and the offline-shell budget measures real file sizes), diffs hidden,
+# excluded from GitHub's language stats. Updating one is a file replacement.
+vendor/** -text -diff linguist-vendored

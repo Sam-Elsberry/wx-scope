@@ -1,0 +1,31 @@
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Logs and scratch output from test/probe runs
+*.log
+
+# Old working copies, screenshots and logs from earlier agent sessions
+.work-backlog/
+
+# Stray saved RainViewer API response (probe output, nothing reads it)
+rv.head
+rv.json
+
+# Machine-specific Claude Code config (contains local interpreter paths)
+.claude/launch.json
+.claude/settings.local.json
+
+# One-time GitHub migration kit (issue drafts + script); delete after use
+.migration/
+
+# Future dev tooling
+node_modules/
+test-results/
+playwright-report/
+
+# OS / editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/

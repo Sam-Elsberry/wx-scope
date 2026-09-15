@@ -1,0 +1,1118 @@
+/* WX-SCOPE — desktop layout and visual system.
+
+   Three fixed rows: title bar, workspace, timeline. The workspace is a sidebar
+   plus the map. Everything the app can do is visible at once — no tabs, no
+   sheets, no modes — because on a desk there is room for it, and hunting
+   through drawers during severe weather is the wrong kind of interface.
+
+   Three decisions run through everything below, and they are the ones to
+   preserve if this is ever restyled again.
+
+   1. THE ACCENT IS COOL AND THE WARNINGS ARE WARM. This interface used amber
+      for its chrome — every border, label, button and heading — while also
+      needing yellow, orange and red to mean Moderate, Severe and Extreme. The
+      warnings had nowhere to stand out *from*. Chrome is now blue-grey with a
+      single sky-blue accent, and the entire warm half of the palette is
+      reserved for severity and staleness. Nothing decorative may use red,
+      orange or amber; when it does, a tornado warning stops being the loudest
+      thing on screen.
+
+   2. MONOSPACE IS FOR DATA, NOT FOR PROSE. Everything used to be monospace at
+      9-11px, including the explanatory notes that are most of the point of
+      this app — what a layer is, what a check will cost, why a picture is
+      being refused. Those are now sans at a readable size. Monospace is kept
+      for what genuinely needs it: clock times, byte counts, coordinates,
+      temperatures, table figures — values compared down a column or updated in
+      place, where tabular figures stop the layout twitching on every tick.
+
+   3. HIERARCHY BY WEIGHT, NOT BY COLOUR ALONE. ALERTS carries life-safety
+      information and DATA carries a byte counter, and they used to look
+      identical. Panels now have deliberately different presence, and an active
+      Severe-or-worse warning changes the ALERTS header itself. */
+
+:root{
+  /* ---------- surfaces ----------
+     Cool neutral ink rather than the old olive-black, so the warm severity
+     colours read as signal against it instead of as more of the same. */
+  --bg:#080a0f;
+  --surface:#0f131b;
+  --surface-2:#131822;
+  --raised:#1b2130;
+  --raised-hi:#232a3b;
+  --line:#252c3b;
+  --line-soft:#1a202b;
+
+  /* ---------- text ----------
+     Three steps, all of which clear comfortable contrast on --surface. The old
+     body text sat at #c18417 on #12160f, which is where the notes nobody could
+     read were coming from. */
+  --text:#e7eaf1;
+  --text-2:#a6aec0;
+  /* Measured, not eyeballed. The explanatory notes are the app's own voice and
+     they use this step; at #727b8d they landed on 4.37:1 against --surface,
+     which is under AA for body text by just enough to matter on the sentences
+     that explain why a picture is being refused. 5.5:1 clears it and still
+     leaves three visibly distinct steps (16.4 / 8.4 / 5.5). */
+  --text-3:#838ca0;
+
+  /* ---------- accent ----------
+     One cool accent, for interactive state and for the app's own voice.
+     Deliberately far from every severity colour. */
+  --accent:#4cc2ff;
+  --accent-2:#7dd6ff;
+  --accent-dim:#2a7ea6;
+  --accent-wash:rgba(76,194,255,.13);
+  --accent-line:rgba(76,194,255,.34);
+
+  /* ---------- meaning ----------
+     Reserved. Chrome never borrows from these. */
+  --red:#ff5f56;
+  --orange:#ff9f43;
+  --yellow:#ffd93d;
+  --green:#48d597;
+  --blue:#5aa9ff;
+  --red-wash:rgba(255,95,86,.13);
+  --orange-wash:rgba(255,159,67,.12);
+
+  --mono:'JetBrains Mono','SF Mono','Cascadia Mono','Consolas','Liberation Mono',monospace;
+  --sans:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue',sans-serif;
+
+  --r-card:7px;
+  --r-ctl:5px;
+  --r-pill:999px;
+  --shadow:0 8px 24px rgba(0,0,0,.45);
+  --shadow-sm:0 2px 8px rgba(0,0,0,.35);
+
+  --title-h:46px;
+  --timeline-h:50px;
+  --sidebar-w:328px;
+}
+
+*{box-sizing:border-box;}
+[hidden]{display:none !important;}
+
+html,body{
+  margin:0;padding:0;height:100%;
+  background:var(--bg);color:var(--text);
+  font-family:var(--sans);font-size:13px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+body{
+  overflow:hidden;
+  display:grid;
+  /* Grid tracks default to an auto minimum. At high zoom, one wide control
+     made that implicit column 397px in a 320px viewport and the right edge was
+     clipped even after vertical reflow. Let grid items shrink to the viewport;
+     the title bar owns its intentional horizontal scrolling. */
+  grid-template-columns:minmax(0,1fr);
+  /* Four rows, but the hourly strip is `auto` and hidden until it has been
+     paid for, so the layout is the same three rows it always was until then.
+
+     Every row is assigned explicitly, and that is load-bearing rather than
+     tidiness. A hidden element is `display:none` and stops being a grid item,
+     so with the hourly strip unbought the timeline fell through into the
+     `auto` row and was sized by its own contents while the declared
+     --timeline-h sat unused on an empty fourth row. It had been quietly
+     rendering about a third shorter than specified for as long as the strip
+     was hidden, which is nearly always. Naming the rows makes the layout
+     independent of which optional pieces happen to be on screen. */
+  grid-template-rows:var(--title-h) 1fr auto var(--timeline-h);
+}
+.titlebar{grid-row:1;}
+.workspace{grid-row:2;}
+.hourly-row{grid-row:3;}
+.timeline{grid-row:4;}
+
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;}
+a{color:var(--accent);text-decoration-color:var(--accent-dim);text-underline-offset:2px;}
+a:hover{color:var(--accent-2);}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px;}
+
+/* Numbers read against each other, or updated in place, get tabular figures so
+   the row does not shift a pixel every 30 seconds. */
+.readout b,.age,.cost-v,.usage-v,.row-v,.tl-time,.coords,
+.cond-temp,.hourly-deg,.fc-temp,.sun-cell b,.price-v,.alert-left{
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+}
+
+kbd{
+  display:inline-block;padding:1px 5px;min-width:18px;text-align:center;
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;
+  background:var(--raised);color:var(--text-2);
+  font-family:var(--mono);font-size:10.5px;line-height:1.5;
+}
+
+/* One treatment for every label that names a field or a group, so the eye
+   learns it once. */
+.readout-k,.panel-name,.layer-group-k,.costs-head,.saved-head,.price-k,
+.sun-k,.hourly-k,.row-k,.legend-title{
+  font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--text-3);
+}
+
+/* ---------- title bar ---------- */
+.titlebar{
+  display:flex;align-items:center;gap:14px;
+  padding:0 14px;
+  border-bottom:1px solid var(--line);
+  background:var(--surface);
+  user-select:none;
+}
+.brand{font-size:12.5px;font-weight:700;letter-spacing:.18em;color:var(--text);}
+.coords{font-size:12px;color:var(--text-2);}
+.spacer{flex:1;}
+.sep{width:1px;height:20px;background:var(--line);flex:none;}
+
+/* Label above value, so a glance across the bar reads as a row of readings
+   rather than a run-on sentence. */
+.readout{
+  display:flex;flex-direction:column;align-items:flex-start;gap:1px;
+  line-height:1.25;flex:none;
+}
+.readout-k{font-size:9px;}
+.readout b{font-size:12.5px;font-weight:500;color:var(--text);}
+.readout b.over{color:var(--red);}
+
+/* The connection state is a dot and a word, side by side rather than stacked. */
+.readout:has(.dot){flex-direction:row;align-items:center;gap:7px;}
+.readout:has(.dot) span{font-size:12px;color:var(--text-2);}
+
+.dot{
+  width:8px;height:8px;border-radius:50%;flex:none;
+  background:var(--green);box-shadow:0 0 0 3px rgba(72,213,151,.16);
+}
+.dot.warn{background:var(--yellow);box-shadow:0 0 0 3px rgba(255,217,61,.16);}
+.dot.bad{background:var(--red);box-shadow:0 0 0 3px rgba(255,95,86,.18);}
+
+/* The age of the picture on screen, kept where the eye lands. A radar frame
+   with no age on it is how people conclude the storm has passed. */
+.age{font-size:12.5px;color:var(--green);}
+.age.warn{color:var(--yellow);}
+.age.bad{color:var(--red);font-weight:600;}
+
+/* ---------- workspace ---------- */
+.workspace{display:flex;min-height:0;}
+body.no-sidebar .sidebar{display:none;}
+
+.sidebar{
+  width:var(--sidebar-w);flex:none;
+  display:flex;flex-direction:column;
+  border-right:1px solid var(--line);
+  background:var(--surface);
+  overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:thin;scrollbar-color:var(--line) transparent;
+}
+.sidebar::-webkit-scrollbar{width:10px;}
+.sidebar::-webkit-scrollbar-track{background:transparent;}
+.sidebar::-webkit-scrollbar-thumb{
+  background:var(--line);border-radius:999px;border:3px solid var(--surface);
+}
+.sidebar::-webkit-scrollbar-thumb:hover{background:var(--raised-hi);}
+
+/* ---------- collapsible panels ---------- */
+.panel{border-bottom:1px solid var(--line-soft);}
+.panel > summary{
+  display:flex;align-items:center;gap:9px;
+  padding:11px 14px;cursor:pointer;
+  list-style:none;user-select:none;
+}
+.panel > summary::-webkit-details-marker{display:none;}
+.panel > summary::before{
+  content:'';flex:none;
+  width:0;height:0;
+  border-left:4px solid var(--text-3);
+  border-top:3.5px solid transparent;border-bottom:3.5px solid transparent;
+  transition:transform .15s ease;
+}
+.panel[open] > summary::before{transform:rotate(90deg);}
+.panel > summary:hover{background:var(--surface-2);}
+.panel > summary:hover::before{border-left-color:var(--accent);}
+.panel > summary:hover .panel-name{color:var(--text-2);}
+.panel-name{flex:none;transition:color .12s;}
+.panel-tools{margin-left:auto;display:flex;gap:5px;align-items:center;}
+.panel-body{padding:2px 14px 16px;}
+
+/* ALERTS is the reason this app exists; DATA is a byte counter. They used to
+   look identical, which was the clearest hierarchy failure here. */
+#panelAlerts > summary .panel-name{color:var(--text-2);}
+#panelData > summary .panel-name{color:var(--text-3);}
+/* A Severe-or-worse warning is running. The on-map banner already says so, but
+   the panel can be scrolled past or collapsed, and this is the header you look
+   at to decide whether to open it.
+
+   The class names matter. These were `urgent` and `urgent-severe`, and
+   `.urgent` is already the *map banner*: an absolutely positioned, full-width
+   overlay at z-index 600. Putting that class on the panel gave the sidebar
+   panel the banner's geometry and blew it up to cover the entire application
+   — a bug that could only ever appear while a tornado warning was running,
+   which is the one moment this interface has to be right. Names scoped to
+   what they describe, and a selftest case now asserts the panel stays in
+   normal flow. */
+#panelAlerts.has-extreme > summary{background:var(--red-wash);box-shadow:inset 3px 0 0 var(--red);}
+#panelAlerts.has-extreme > summary .panel-name{color:var(--red);}
+#panelAlerts.has-severe > summary{background:var(--orange-wash);box-shadow:inset 3px 0 0 var(--orange);}
+#panelAlerts.has-severe > summary .panel-name{color:var(--orange);}
+
+.count{
+  min-width:19px;padding:0 6px;border-radius:var(--r-pill);
+  background:var(--red);color:#12060a;
+  font-family:var(--mono);font-size:10.5px;font-weight:700;
+  line-height:18px;text-align:center;
+}
+.tag{
+  padding:2px 8px;border:1px solid var(--line);border-radius:var(--r-pill);
+  background:var(--surface-2);
+  font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--text-3);
+}
+
+.update-btn{
+  width:100%;margin-bottom:8px;
+  border-color:var(--accent-line);color:var(--accent);background:var(--accent-wash);
+}
+.sidebar-foot{
+  margin-top:auto;padding:12px 14px 14px;
+  border-top:1px solid var(--line-soft);
+  display:flex;flex-direction:column;gap:5px;
+  font-size:11px;line-height:1.6;color:var(--text-3);
+}
+.sidebar-foot a{color:var(--text-2);text-decoration:none;}
+.sidebar-foot a:hover{color:var(--accent);text-decoration:underline;}
+
+/* ---------- controls ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:30px;padding:0 13px;
+  background:var(--raised);color:var(--text);
+  border:1px solid var(--line);border-radius:var(--r-ctl);
+  font-size:12px;font-weight:500;white-space:nowrap;
+  transition:background .12s,border-color .12s,color .12s;
+}
+.btn:hover{background:var(--raised-hi);border-color:var(--accent-line);color:var(--accent-2);}
+.btn.xs{height:27px;padding:0 10px;font-size:11.5px;}
+.btn.primary{
+  height:38px;padding:0 22px;font-size:13.5px;font-weight:600;
+  background:var(--accent);border-color:var(--accent);color:#04121b;
+}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2);color:#04121b;}
+.btn:disabled{
+  opacity:.42;cursor:default;background:var(--raised);
+  border-color:var(--line);color:var(--text-3);
+}
+.btn.active{background:var(--accent-wash);border-color:var(--accent);color:var(--accent);}
+.grow{flex:1;min-width:0;}
+
+.icon-btn{
+  width:32px;height:32px;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--raised);border:1px solid var(--line);border-radius:var(--r-ctl);
+  color:var(--text-2);font-size:14px;line-height:1;
+  transition:background .12s,border-color .12s,color .12s;
+}
+.icon-btn:hover{background:var(--raised-hi);border-color:var(--accent-line);color:var(--accent);}
+.icon-btn.flat{background:none;border-color:transparent;color:var(--text-3);}
+.icon-btn.flat:hover{color:var(--accent);background:var(--raised);border-color:var(--line);}
+.icon-btn:disabled{opacity:.3;cursor:default;background:none;border-color:transparent;color:var(--text-3);}
+
+/* ---------- map layers ----------
+   Each card is one independently visible thing on the map. Radar owns the
+   timeline; GOES is deliberately presented as an overlay instead of another
+   mutually-exclusive radar product. */
+.layers-control{
+  position:absolute;left:14px;bottom:14px;z-index:700;
+}
+.layers-menu-button{
+  width:88px;height:52px;padding:0 10px;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  border:1px solid var(--line);border-radius:9px;
+  background:rgba(15,19,27,.93);color:var(--text-2);
+  box-shadow:var(--shadow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  font-size:12px;font-weight:650;
+  transition:background .12s,border-color .12s,color .12s;
+}
+.layers-menu-button:hover,.layers-menu-button[aria-expanded="true"]{
+  background:var(--raised-hi);border-color:var(--accent-line);color:var(--accent-2);
+}
+.layers-menu-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.layers-menu-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;}
+.layers-menu-icon path:first-child{fill:var(--accent-wash);}
+.layers-menu{
+  position:fixed;left:calc(var(--sidebar-w) + 14px);bottom:calc(var(--timeline-h) + 76px);
+  width:min(344px,calc(100vw - var(--sidebar-w) - 28px));max-height:min(600px,calc(100vh - var(--title-h) - var(--timeline-h) - 90px));
+  display:flex;flex-direction:column;overflow:hidden;
+  background:rgba(15,19,27,.97);border:1px solid var(--line);border-radius:11px;
+  box-shadow:0 16px 45px rgba(0,0,0,.45);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+body.no-sidebar .layers-menu{left:14px;width:min(344px,calc(100vw - 28px));}
+.layers-menu-head{
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:55px;padding:10px 10px 10px 14px;border-bottom:1px solid var(--line);
+}
+.layers-menu-head > span{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.layers-menu-head b{font-size:14px;color:var(--text);}
+.layers-menu-head small{font-size:11px;color:var(--text-3);}
+.layers-menu-body{min-height:0;overflow-y:auto;padding:11px;overscroll-behavior:contain;}
+.layers-section + .layers-section{margin-top:13px;}
+.layers-section-title{
+  margin:0 0 6px;padding:0 2px;
+  color:var(--text-3);font-size:10px;font-weight:700;letter-spacing:.1em;
+}
+.layers-menu .layer-card:last-child{margin-bottom:0;}
+.layer-card-compact{padding-top:8px;}
+.layers-primary-switch{align-items:flex-start;padding:0 0 7px;}
+.layers-primary-switch > span{display:flex;flex-direction:column;gap:2px;}
+.layer-title-row{display:flex;align-items:center;gap:7px;min-width:0;}
+.layer-title-row .tag{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.layers-advanced{margin-top:13px;}
+.layers-control.open ~ .legend{opacity:0;visibility:hidden;pointer-events:none;}
+
+.layer-card{
+  margin-bottom:10px;padding:11px;
+  border:1px solid var(--line);border-radius:var(--r-card);
+  background:var(--surface-2);
+}
+.layer-card-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-bottom:10px;
+}
+.layer-card-head > span:first-child{display:flex;flex-direction:column;min-width:0;}
+.layer-title{font-size:12.5px;font-weight:650;color:var(--text);}
+.layer-sub{margin-top:1px;font-size:11px;line-height:1.35;color:var(--text-3);}
+.layer-action{flex:none;min-width:82px;}
+.layer-options{padding-top:2px;}
+.overlay-switch{flex:none;padding:0;}
+.overlay-switch > span{flex:none;color:var(--text-2);}
+.overlay-status{margin-top:6px;}
+.layer-about{margin-top:8px;border-top:1px solid var(--line-soft);padding-top:7px;}
+.layer-about > summary{
+  cursor:pointer;list-style:none;color:var(--text-3);font-size:11.5px;font-weight:600;
+}
+.layer-about > summary::-webkit-details-marker{display:none;}
+.layer-about > summary::before{content:'+';display:inline-block;width:16px;color:var(--accent);}
+.layer-about[open] > summary::before{content:'−';}
+.layer-about > .note{margin:7px 0 0;}
+
+.layer-more{
+  margin-top:8px;border:1px solid var(--line-soft);border-radius:var(--r-ctl);
+  background:rgba(19,24,34,.45);
+}
+.layer-more > summary{
+  position:relative;padding:9px 30px 9px 11px;cursor:pointer;list-style:none;
+  color:var(--text-2);font-size:11.5px;font-weight:600;
+}
+.layer-more > summary::-webkit-details-marker{display:none;}
+.layer-more > summary::after{
+  content:'+';position:absolute;right:11px;top:7px;
+  color:var(--text-3);font-family:var(--mono);font-size:14px;font-weight:400;
+}
+.layer-more[open] > summary::after{content:'−';}
+.layer-more > summary:hover{color:var(--accent-2);}
+.layer-more-body{padding:2px 11px 11px;border-top:1px solid var(--line-soft);}
+
+.seg{
+  display:flex;gap:3px;padding:3px;margin-bottom:10px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl);
+}
+.seg button{
+  flex:1;height:28px;padding:0 4px;border-radius:3px;
+  font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--text-3);
+  transition:background .12s,color .12s;
+}
+.seg button:hover{color:var(--text);background:var(--raised);}
+.seg button.active{background:var(--accent);color:#04121b;}
+.seg button.active:hover{background:var(--accent-2);color:#04121b;}
+
+.row{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.row-k{flex:none;width:34px;}
+.row-k.wide{width:54px;}
+.row-v{flex:none;min-width:38px;text-align:right;font-size:12px;color:var(--text-2);}
+
+/* Settings ranges share the timeline's visual language, but remain taller
+   targets because opacity is adjusted less often than frame history. */
+.panel-body input[type=range],.layers-menu input[type=range]{
+  -webkit-appearance:none;appearance:none;height:24px;background:transparent;cursor:pointer;
+}
+.panel-body input[type=range]::-webkit-slider-runnable-track,
+.layers-menu input[type=range]::-webkit-slider-runnable-track{
+  height:4px;border-radius:var(--r-pill);background:var(--raised-hi);
+}
+.panel-body input[type=range]::-webkit-slider-thumb,
+.layers-menu input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:14px;height:14px;margin-top:-5px;
+  border-radius:50%;background:var(--accent);border:2px solid var(--surface-2);
+  box-shadow:0 0 0 1px var(--accent-dim);
+}
+.panel-body input[type=range]::-moz-range-track,
+.layers-menu input[type=range]::-moz-range-track{
+  height:4px;border-radius:var(--r-pill);background:var(--raised-hi);
+}
+.panel-body input[type=range]::-moz-range-thumb,
+.layers-menu input[type=range]::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;background:var(--accent);
+  border:2px solid var(--surface-2);
+}
+
+input[type=text],input[type=search]{
+  flex:1;min-width:0;height:32px;padding:0 10px;
+  font-family:var(--sans);font-size:12.5px;
+  background:var(--surface-2);color:var(--text);
+  border:1px solid var(--line);border-radius:var(--r-ctl);
+  transition:border-color .12s,background .12s;
+}
+input[type=text]::placeholder,input[type=search]::placeholder{color:var(--text-3);}
+input[type=text]:focus,input[type=search]:focus{
+  border-color:var(--accent);background:var(--surface);outline:none;
+  box-shadow:0 0 0 3px var(--accent-wash);
+}
+input[type=text]:disabled,input[type=search]:disabled{opacity:.45;cursor:default;}
+
+.wx-select{
+  height:32px;padding:0 28px 0 10px;
+  font-family:var(--sans);font-size:12.5px;
+  background-color:var(--surface-2);color:var(--text);
+  border:1px solid var(--line);border-radius:var(--r-ctl);
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23727b8d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 8px center;background-size:12px;
+  transition:border-color .12s;
+}
+.wx-select:hover{border-color:var(--raised-hi);}
+.wx-select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-wash);}
+.wx-select.xs{height:28px;font-size:11.5px;padding:0 24px 0 8px;background-position:right 6px center;}
+.wx-select option{background:#131822;color:#e7eaf1;}
+
+/* ---------- switches ----------
+   These are the app's consent controls: nearly every one decides whether
+   something spends. A 16px tick box read as incidental; a switch reads as a
+   thing you turned on. The input keeps its type and its id, so no JS changes. */
+.check{
+  display:flex;align-items:center;gap:9px;
+  padding:5px 0;font-size:12.5px;color:var(--text-2);cursor:pointer;
+  transition:color .12s;
+}
+.check:hover{color:var(--text);}
+.check input[type=checkbox]{
+  appearance:none;-webkit-appearance:none;margin:0;flex:none;
+  position:relative;width:34px;height:19px;border-radius:var(--r-pill);
+  background:var(--raised);border:1px solid var(--line);cursor:pointer;
+  transition:background .15s ease,border-color .15s ease;
+}
+.check input[type=checkbox]::after{
+  content:'';position:absolute;top:2px;left:2px;
+  width:13px;height:13px;border-radius:50%;
+  background:var(--text-3);
+  transition:transform .15s ease,background .15s ease;
+}
+.check input[type=checkbox]:hover{border-color:var(--raised-hi);}
+.check input[type=checkbox]:checked{background:var(--accent-wash);border-color:var(--accent);}
+.check input[type=checkbox]:checked::after{transform:translateX(15px);background:var(--accent);}
+.check > span{flex:1;min-width:0;}
+.check .wx-select{flex:none;}
+
+/* ---------- notes ----------
+   Most of what this app has to say is in these. They were 10px monospace in a
+   dim amber, and they are the reason the type system changed. */
+.note{margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--text-3);}
+.note:empty{display:none;}
+.note.warn-note{color:var(--yellow);}
+.note.alarm{color:var(--red);}
+.hint{margin:4px 0;font-size:12.5px;color:var(--text-3);}
+
+/* ---------- data budget ---------- */
+.budget{margin-bottom:12px;}
+.budget-bar{
+  margin-bottom:8px;height:6px;border-radius:var(--r-pill);
+  background:var(--raised);overflow:hidden;
+}
+.budget-fill{
+  height:100%;width:0;border-radius:var(--r-pill);
+  background:var(--accent);
+  transition:width .3s ease,background .2s;
+}
+.budget-fill.warn{background:var(--yellow);}
+.budget-fill.over{background:var(--red);}
+.budget-line{margin-top:6px;font-size:11.5px;color:var(--text-3);}
+
+/* What the next click will cost. The estimate is a feature, not a footnote —
+   it is what lets you decide before you spend. */
+.costs{
+  margin:14px 0;padding:11px 12px;
+  border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface-2);
+}
+.costs-head{display:block;margin-bottom:8px;}
+.cost-table,.usage-table{width:100%;border-collapse:collapse;font-size:12px;}
+.cost-table td,.usage-table td{padding:3px 0;color:var(--text-2);}
+.cost-v,.usage-v{text-align:right;color:var(--text);white-space:nowrap;font-size:12px;}
+.cost-table tr.spent td,.cost-table tr.spent .cost-v{color:var(--text-3);}
+.usage-v.over{color:var(--red);}
+.costs .note{margin-top:10px;}
+
+/* ---------- location search ---------- */
+#searchForm{gap:8px;}
+.results{
+  margin:0 0 10px;border:1px solid var(--line);border-radius:var(--r-card);
+  background:var(--surface-2);max-height:200px;overflow-y:auto;
+}
+.result{
+  display:block;width:100%;padding:8px 10px;text-align:left;
+  font-size:12px;line-height:1.5;color:var(--text-2);
+  border-bottom:1px solid var(--line-soft);
+}
+.result:last-child{border-bottom:none;}
+.result:hover{background:var(--raised);color:var(--text);}
+.result b{display:block;color:var(--text);font-weight:600;}
+.result span{color:var(--text-3);}
+
+/* ---------- pin mode ---------- */
+body.picking .leaflet-container{cursor:crosshair;}
+.pin-hint{
+  position:absolute;top:0;left:0;right:0;z-index:620;
+  padding:9px 14px;text-align:center;
+  background:var(--accent);color:#04121b;
+  font-size:12.5px;font-weight:600;
+}
+.pin-hint kbd{background:rgba(0,0,0,.2);border-color:rgba(0,0,0,.28);color:#04121b;}
+
+/* ---------- conditions ---------- */
+.cond-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:4px;}
+.cond-temp{font-size:34px;font-weight:600;line-height:1;color:var(--text);letter-spacing:-.02em;}
+.cond-text{font-size:13px;color:var(--text-2);}
+.cond-feels{margin-top:5px;font-size:12px;color:var(--text-3);}
+.cond-bits{margin-top:9px;font-size:12px;line-height:1.7;color:var(--text-2);}
+
+/* Daylight. Costs nothing and needs nothing, so it sits above the reading you
+   have to pay for rather than inside it. */
+.sun-row{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  margin:2px 0 12px;padding:9px 11px;
+  border:1px solid var(--line-soft);border-radius:var(--r-card);
+  background:var(--surface-2);
+}
+.sun-cell{display:flex;align-items:baseline;gap:6px;}
+.sun-cell b{font-weight:500;font-size:13px;color:var(--text);}
+.sun-state{margin-left:auto;font-size:11.5px;color:var(--text-3);}
+.sun-state.dark{color:var(--blue);}
+
+.forecast{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:10px;}
+.fc-row{display:flex;align-items:baseline;gap:10px;padding:4px 0;font-size:12px;}
+.fc-when{flex:none;width:78px;color:var(--text-3);}
+.fc-temp{flex:none;width:44px;color:var(--text);}
+.fc-what{flex:1;min-width:0;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ---------- saved places ---------- */
+.saved-head{
+  display:flex;align-items:center;gap:10px;
+  margin:16px 0 9px;padding-top:12px;border-top:1px solid var(--line-soft);
+}
+.saved-head .btn{margin-left:auto;}
+.saved-item{display:flex;align-items:stretch;gap:0;margin-bottom:6px;}
+.saved-go{
+  flex:1;min-width:0;padding:7px 10px;text-align:left;
+  background:var(--surface-2);border:1px solid var(--line);border-right:none;
+  border-radius:var(--r-ctl) 0 0 var(--r-ctl);
+  font-size:12px;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.saved-go:hover{background:var(--raised);color:var(--text);}
+.saved-del{
+  flex:none;width:28px;
+  background:var(--surface-2);border:1px solid var(--line);
+  border-radius:0 var(--r-ctl) var(--r-ctl) 0;
+  color:var(--text-3);font-size:12px;
+}
+.saved-del:hover{color:var(--red);background:var(--red-wash);border-color:var(--red);}
+
+/* ---------- colour key ---------- */
+.legend{
+  position:absolute;left:14px;bottom:76px;z-index:600;
+  width:214px;padding:11px 12px;
+  background:rgba(15,19,27,.93);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--line);border-radius:var(--r-card);
+  box-shadow:var(--shadow);transition:opacity .12s,visibility .12s;
+}
+.legend-title{display:block;margin-bottom:8px;}
+.legend-scale{height:9px;border-radius:var(--r-pill);border:1px solid var(--line);}
+.legend-ends{
+  display:flex;justify-content:space-between;gap:8px;margin-top:6px;
+  font-size:10.5px;color:var(--text-2);
+}
+/* A product whose colours encode a quantity gets the bar; this is the fallback
+   for anything that does not. */
+.legend-note{margin:0;font-size:11.5px;line-height:1.55;color:var(--text-2);}
+
+/* ---------- alerts list ---------- */
+.alert{
+  border:1px solid var(--line);border-left-width:3px;border-radius:var(--r-card);
+  background:var(--surface-2);margin-bottom:8px;overflow:hidden;
+}
+.alert.Extreme{border-left-color:var(--red);background:var(--red-wash);}
+.alert.Severe{border-left-color:var(--orange);background:var(--orange-wash);}
+.alert.Moderate{border-left-color:var(--yellow);}
+.alert.Minor,.alert.Unknown{border-left-color:var(--blue);}
+.alert-head{
+  width:100%;display:flex;align-items:center;gap:8px;
+  padding:9px 11px;text-align:left;
+}
+.alert-head:hover{background:rgba(255,255,255,.035);}
+.alert-name{flex:1;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--text);}
+.alert.Extreme .alert-name{color:var(--red);}
+.alert.Severe .alert-name{color:var(--orange);}
+.alert.Moderate .alert-name{color:var(--yellow);}
+.alert-chev{flex:none;font-size:10px;color:var(--text-3);transition:transform .15s ease;}
+.alert.open .alert-chev{transform:rotate(90deg);}
+.alert-meta{
+  display:flex;align-items:center;gap:10px;
+  padding:0 11px 8px;font-size:11px;color:var(--text-3);
+}
+.alert-zoom{
+  margin-left:auto;flex:none;padding:2px 8px;
+  border:1px solid var(--line);border-radius:var(--r-pill);
+  font-size:10.5px;color:var(--text-3);white-space:nowrap;
+}
+.alert-zoom:hover{color:var(--accent);border-color:var(--accent-line);background:var(--accent-wash);}
+.alert-desc{
+  display:none;padding:0 11px 11px;
+  font-size:12px;line-height:1.7;color:var(--text-2);
+  white-space:pre-wrap;max-height:280px;overflow-y:auto;
+}
+.alert.open .alert-desc{display:block;}
+.badge{
+  padding:2px 6px;border-radius:3px;background:var(--accent);color:#04121b;
+  font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+}
+.stale-note{color:var(--yellow);}
+
+/* ---------- alert detail lines ----------
+   All of this was already in the payload and thrown away. areaDesc especially:
+   it answers "does this cover me" without loading a single map tile. */
+.alert-detail{padding:0 11px 5px;font-size:11px;color:var(--text-3);}
+/* Two lines of counties collapsed, the rest on opening the card. The explicit
+   max-height matters: line-clamp alone leaves a sliver of the third line
+   showing, which reads as a rendering fault rather than a deliberate
+   truncation. */
+.alert-where{
+  margin:0 11px 8px;font-size:11.5px;line-height:1.55;color:var(--text-2);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;max-height:3.1em;
+}
+.alert.open .alert-where{-webkit-line-clamp:unset;max-height:none;}
+.alert-left{color:var(--text-2);font-size:11px;}
+.alert-left.soon{color:var(--yellow);font-weight:600;}
+
+/* An alert that has run out is history. It stops counting, stops holding the
+   banner, stops being drawn on the map, and says so here. */
+.alert.expired{opacity:.5;border-left-color:var(--line) !important;background:var(--surface-2) !important;}
+.alert.expired .alert-name{color:var(--text-3) !important;font-weight:500;}
+.alert.expired .alert-left{color:var(--text-3);}
+.badge.gone{display:none;background:var(--raised);color:var(--text-3);}
+.alert.expired .badge.gone{display:inline-block;}
+.alert.expired .badge:not(.gone){display:none;}
+.zone-note{color:var(--text-3);}
+
+/* ---------- watchlist ---------- */
+.watch{margin-top:9px;border-top:1px solid var(--line-soft);padding-top:9px;}
+.watch-row{
+  display:flex;align-items:baseline;gap:10px;
+  padding:5px 0;font-size:12px;border-bottom:1px solid var(--line-soft);
+}
+.watch-row:last-of-type{border-bottom:none;}
+.watch-name{
+  flex:1;min-width:0;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.watch-clear{flex:none;color:var(--green);}
+.watch-err{flex:none;color:var(--text-3);}
+.watch-hit{flex:none;font-weight:600;color:var(--yellow);
+  white-space:nowrap;max-width:52%;overflow:hidden;text-overflow:ellipsis;}
+.watch-hit.Extreme{color:var(--red);}
+.watch-hit.Severe{color:var(--orange);}
+
+/* ---------- map ---------- */
+.stage{flex:1;position:relative;min-width:0;background:var(--bg);}
+#map{position:absolute;inset:0;}
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+.provider-attribution{
+  position:absolute;right:10px;bottom:10px;z-index:650;max-width:calc(100% - 126px);
+  padding:5px 9px;
+  background:rgba(8,10,15,.86);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid var(--line-soft);border-radius:var(--r-ctl);
+  color:var(--text-3);font-size:10.5px;line-height:1.45;text-align:right;
+}
+.provider-attribution a{color:var(--text-2);text-decoration:none;}
+.provider-attribution a:hover{color:var(--accent);}
+.leaflet-container{background:#080a0f;font-family:var(--sans);cursor:crosshair;}
+/* Intentional no-basemap state: a faint zero-network grid plus a persistent
+   explanation keeps a refused multi-megabyte view from looking like a dead
+   black renderer. The class is removed as soon as the basemap is present. */
+#map.basemap-paused{
+  background-color:#0b0f16;
+  background-image:
+    radial-gradient(circle at 50% 42%,rgba(90,169,255,.08),transparent 38%),
+    linear-gradient(rgba(90,169,255,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(90,169,255,.045) 1px,transparent 1px);
+  background-size:auto,64px 64px,64px 64px;
+}
+.leaflet-basemap-pane,.leaflet-basemap-pane .leaflet-gl-layer{pointer-events:none;}
+.leaflet-satellite-pane{pointer-events:none;}
+.leaflet-tooltip.town-label{
+  background:transparent;border:none;box-shadow:none;padding:0 0 0 5px;
+  color:#e7eaf1;font-family:var(--sans);font-size:11px;font-weight:500;
+  text-shadow:0 0 4px #000,0 0 4px #000,0 1px 2px #000;
+}
+.leaflet-tooltip.town-label::before{display:none;}
+
+/* Severe and above stays on the map itself, so collapsing the panel can never
+   hide a warning. */
+.urgent{
+  position:absolute;top:0;left:0;right:0;z-index:600;
+  padding:9px 16px;
+  font-size:12.5px;font-weight:700;letter-spacing:.02em;
+  border-bottom:1px solid;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+}
+.urgent.Extreme{background:rgba(255,95,86,.2);border-color:var(--red);color:#ffb3ae;}
+.urgent.Severe{background:rgba(255,159,67,.18);border-color:var(--orange);color:#ffd0a0;}
+.urgent.unverified{
+  background-image:repeating-linear-gradient(135deg,transparent 0,transparent 8px,rgba(255,255,255,.05) 8px,rgba(255,255,255,.05) 13px);
+  filter:saturate(.6);
+}
+
+.map-surface-notice{
+  position:absolute;top:14px;left:50%;z-index:590;transform:translateX(-50%);
+  width:min(680px,calc(100% - 150px));padding:9px 11px;
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;
+  background:rgba(15,19,27,.94);border:1px solid var(--accent-line);border-radius:var(--r-ctl);
+  box-shadow:var(--shadow-sm);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  pointer-events:none;
+}
+.map-surface-notice > b{grid-column:1/-1;font-size:11.5px;color:var(--accent-2);white-space:nowrap;}
+.map-surface-notice > span:not(.map-surface-actions){
+  min-width:0;font-size:11px;line-height:1.4;color:var(--text-2);
+}
+.map-surface-actions{display:flex;gap:6px;pointer-events:auto;white-space:nowrap;}
+.map-surface-actions .btn{height:28px;}
+
+/* ---------- the off state ----------
+   This screen is the app's argument: nothing has been spent, and here is what
+   spending would cost. The price is the hero, not the button. */
+.stage-empty{
+  position:absolute;inset:0;z-index:500;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
+  padding:28px;text-align:center;
+  background:radial-gradient(120% 90% at 50% 0%,var(--surface-2) 0%,var(--bg) 68%);
+}
+.empty-art{font-size:38px;color:var(--text-3);line-height:1;margin-bottom:16px;opacity:.5;}
+.empty-lead{margin:0 0 22px;font-size:15px;font-weight:500;color:var(--text-2);}
+.empty-copy{
+  max-width:46ch;margin:-10px 0 20px;
+  color:var(--text-3);font-size:12.5px;line-height:1.6;
+}
+
+.price-tag{
+  display:flex;flex-direction:column;align-items:center;gap:5px;
+  margin:0 0 22px;padding:20px 34px;
+  border:1px solid var(--line);border-radius:11px;
+  background:var(--surface);box-shadow:var(--shadow);
+}
+.price-k{display:block;}
+.price-v{
+  font-size:36px;font-weight:600;line-height:1.1;color:var(--accent);letter-spacing:-.02em;
+}
+.price-sub{font-size:12px;color:var(--text-3);}
+.empty-note{margin:16px 0 0;font-size:12.5px;color:var(--yellow);max-width:46ch;line-height:1.6;}
+.empty-note:empty{display:none;}
+.empty-hint{margin:14px 0 0;font-size:12px;color:var(--text-3);}
+
+.mapctl{
+  position:absolute;top:14px;right:14px;z-index:600;
+  display:flex;flex-direction:column;gap:5px;
+  padding:5px;border-radius:9px;
+  background:rgba(15,19,27,.88);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--line);box-shadow:var(--shadow-sm);
+}
+.mapctl .icon-btn{background:transparent;border-color:transparent;}
+.mapctl .icon-btn:hover{background:var(--raised);border-color:var(--line);}
+
+/* ---------- timeline ---------- */
+.timeline{
+  display:flex;align-items:center;gap:12px;
+  padding:0 14px;
+  border-top:1px solid var(--line);
+  background:var(--surface);
+}
+.tl-scrub{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:0;}
+
+/* One consistent range control. The default is a different shape in every
+   browser, which made the scrubber the least designed thing on screen. */
+.timeline input[type=range]{
+  -webkit-appearance:none;appearance:none;
+  width:100%;height:18px;background:transparent;cursor:pointer;
+}
+.timeline input[type=range]::-webkit-slider-runnable-track{
+  height:4px;border-radius:var(--r-pill);background:var(--raised);
+}
+.timeline input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:14px;height:14px;margin-top:-5px;border-radius:50%;
+  background:var(--accent);border:2px solid var(--surface);
+  box-shadow:0 0 0 1px var(--accent-dim);
+}
+.timeline input[type=range]::-moz-range-track{
+  height:4px;border-radius:var(--r-pill);background:var(--raised);
+}
+.timeline input[type=range]::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;
+  background:var(--accent);border:2px solid var(--surface);
+}
+.timeline input[type=range]:disabled{opacity:.35;cursor:default;}
+.timeline input[type=range]:disabled::-webkit-slider-thumb{background:var(--text-3);box-shadow:none;}
+
+/* Which frames are already paid for. Filled means the tiles are held and
+   revisiting is free; hollow means reaching it spends. The strip spans the
+   same box as the slider, so the marks line up with the frames they describe
+   to within the thumb's own inset. */
+.tl-ticks{display:flex;gap:2px;height:3px;margin:-1px 7px 0;pointer-events:none;}
+.tl-ticks i{flex:1;min-width:0;height:100%;border-radius:var(--r-pill);background:var(--raised);}
+.tl-ticks i.held{background:var(--green);opacity:.8;}
+.tl-ticks i.outside{opacity:.28;}
+.tl-ticks i.now{background:var(--accent);opacity:1;}
+
+.tl-time{flex:none;min-width:86px;font-size:12.5px;color:var(--text);}
+.tl-cost{
+  flex:none;padding:3px 9px;border-radius:var(--r-pill);
+  background:var(--raised);border:1px solid var(--line);
+  font-size:11px;color:var(--text-3);white-space:nowrap;
+}
+.tl-cost.cached{color:var(--green);border-color:rgba(72,213,151,.3);background:rgba(72,213,151,.1);}
+.tl-caption{
+  flex:none;max-width:44%;
+  font-size:12px;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ---------- dialog ---------- */
+.dialog{
+  border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--text);
+  padding:24px 28px;min-width:390px;
+  font-family:var(--sans);
+  box-shadow:0 24px 70px rgba(0,0,0,.7);
+}
+.dialog::backdrop{background:rgba(4,6,10,.68);}
+.dialog h2{
+  margin:0 0 18px;font-size:11px;font-weight:600;letter-spacing:.11em;
+  text-transform:uppercase;color:var(--text-3);
+}
+.keys{border-collapse:collapse;margin-bottom:20px;font-size:12.5px;}
+.keys td{padding:6px 16px 6px 0;vertical-align:middle;}
+.keys td:first-child{white-space:nowrap;}
+.keys td:last-child{color:var(--text-2);}
+
+/* ---------- hourly strip ----------
+   Under the timeline: the same visual language, pointed the other way in time. */
+.hourly-row{
+  display:flex;align-items:stretch;gap:12px;
+  padding:9px 14px;
+  border-top:1px solid var(--line);
+  background:var(--surface-2);
+}
+.hourly-k{flex:none;align-self:center;}
+.hourly-cells{display:flex;flex:1;min-width:0;gap:5px;overflow-x:auto;padding-bottom:2px;}
+.hourly-cell{
+  flex:1;min-width:52px;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+  padding:6px 4px;border:1px solid var(--line-soft);border-radius:var(--r-ctl);
+  background:var(--surface);
+}
+.hourly-cell.wet{border-color:rgba(90,169,255,.4);background:rgba(90,169,255,.09);}
+.hourly-t{font-size:10.5px;color:var(--text-3);white-space:nowrap;}
+.hourly-deg{font-size:14px;font-weight:600;color:var(--text);line-height:1.2;}
+.hourly-pop{font-size:10.5px;color:var(--text-3);}
+.hourly-cell.wet .hourly-pop{color:var(--blue);}
+.hourly-err{align-self:center;font-size:12px;color:var(--yellow);}
+.hourly-row .icon-btn{align-self:center;}
+
+/* ---------- storm motion ---------- */
+body.motion .leaflet-container{cursor:cell;}
+.leaflet-tooltip.motion-label{
+  background:rgba(15,19,27,.94);border:1px solid var(--accent);box-shadow:var(--shadow-sm);
+  color:var(--accent);font-family:var(--mono);font-size:11px;
+  padding:3px 8px;border-radius:var(--r-ctl);
+}
+.leaflet-tooltip.motion-label::before{display:none;}
+
+/* ---------- toast ---------- */
+.toast{
+  position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:640;
+  padding:9px 18px;
+  background:var(--raised);border:1px solid var(--line);border-radius:var(--r-pill);
+  box-shadow:var(--shadow);
+  color:var(--text);font-size:12.5px;white-space:nowrap;
+}
+
+/* ---------- spinner ---------- */
+.spin{
+  display:inline-block;width:11px;height:11px;
+  border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;
+  animation:spin .8s linear infinite;vertical-align:-1px;margin-right:7px;
+}
+@keyframes spin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){
+  .spin{animation:none;}
+  *,*::before,*::after{transition:none !important;}
+}
+
+/* Narrow windows: the sidebar gives up width before the map does. */
+@media (max-width:1100px){
+  :root{--sidebar-w:296px;}
+}
+@media (max-width:900px){
+  :root{--sidebar-w:268px;}
+  .titlebar{gap:10px;padding:0 10px;}
+  .panel > summary{padding:10px;}
+  .panel-body{padding:2px 10px 14px;}
+}
+
+/* Installed portrait windows and high zoom stack the controls above the map.
+   Both regions remain usable instead of squeezing the map into a sliver. */
+@media (orientation:portrait), (max-width:760px), (max-height:480px){
+  :root{--sidebar-w:100%;--timeline-h:78px;}
+  html{overflow:hidden;}
+  body{
+    /* Keep the body viewport-height so it is the actual scroll container.
+       With height:auto, HTML owned the excess layout but wheel events landed
+       on a non-overflowing body and never reached the obscured timeline. */
+    height:100%;min-height:0;overflow-x:hidden;overflow-y:auto;
+    grid-template-rows:var(--title-h) auto auto minmax(var(--timeline-h),auto);
+  }
+  .titlebar{overflow-x:auto;overflow-y:hidden;}
+  .titlebar > *{flex:none;}
+  .titlebar .spacer{flex:1;min-width:8px;}
+  .workspace{flex-direction:column;min-height:490px;}
+  .sidebar{
+    width:100%;height:150px;min-height:150px;
+    border-right:0;border-bottom:1px solid var(--line);
+  }
+  /* The imagery-off card is deliberately substantial (price, explanation and
+     opt-in control). Give it a real box instead of letting its positioned
+     contents paint over the timeline in very short portrait windows. The body
+     scroll container makes the extra height reachable. */
+  .stage{min-height:340px;}
+  .map-surface-notice{
+    top:12px;left:14px;transform:none;width:min(560px,calc(100% - 96px));
+    grid-template-columns:minmax(0,1fr);gap:5px;
+  }
+  .map-surface-notice > b{white-space:normal;}
+  .map-surface-actions{flex-wrap:wrap;white-space:normal;}
+  .timeline{flex-wrap:wrap;align-content:center;gap:4px 8px;padding:5px 8px;}
+  .tl-scrub{order:2;flex:0 1 calc(100% - 100px);}
+  .tl-time{order:2;min-width:86px;}
+  .timeline .sep,.tl-caption{display:none;}
+  .tl-cost{max-width:calc(100% - 110px);overflow:hidden;text-overflow:ellipsis;}
+  .dialog{min-width:0;max-width:calc(100vw - 24px);padding:20px;}
+  .toast{max-width:calc(100% - 24px);white-space:normal;text-align:center;}
+}
+
+
+/* 2026-09 refinement: results, explicit actions, then supporting detail. */
+:root{--title-h:54px;--timeline-h:82px;--sidebar-w:350px;}
+.titlebar{gap:10px;}
+.coords{max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ui-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;}
+.panel>summary{flex-wrap:wrap;gap:6px 8px;}
+.panel-name{font-size:13px;text-transform:none;letter-spacing:.01em;color:var(--text);flex-shrink:1;}
+#panelConditions .panel-tools{width:100%;margin-left:0;}
+#panelConditions .panel-tools #condBtn{flex:1;}
+.panel-body{padding-top:6px;}
+.btn{min-height:32px;}
+.btn.xs{font-size:11.5px;line-height:1.3;white-space:normal;}
+button:disabled{cursor:default;}
+.settings{border-top:1px solid var(--line-soft);margin:12px 0 5px;padding-top:9px;}
+.settings>summary{font-size:12px;color:var(--text-2);cursor:pointer;min-height:28px;}
+.settings>summary span{font-size:10.5px;color:var(--text-3);margin-left:5px;}
+.settings[open]>summary{margin-bottom:8px;}
+.check:has(input:disabled){color:var(--text-3);}
+.coordinate-field{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0;color:var(--text-2);font-size:12px;}
+.coordinate-field input{width:100%;min-width:0;}
+input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
+#coordinateHelp{margin:6px 0 10px;}
+.saved-head{margin-top:14px;text-transform:none;letter-spacing:0;}
+.saved-item{gap:6px;}
+.saved-go{min-width:0;overflow-wrap:anywhere;}
+.saved-rename{flex:none;}
+#savedUndo{padding:8px;border:1px solid var(--accent-dim);border-radius:6px;font-size:12px;}
+.budget-remaining{font-size:19px;line-height:1.3;font-weight:600;margin:2px 0 5px;}
+#budgetPaused{color:var(--yellow);}
+.note{overflow-wrap:anywhere;}
+.action-cost{color:var(--text-2);margin:8px 0;}
+.layer-more.settings{margin-top:10px;}
+.layer-card .btn{max-width:100%;}
+.layer-status-strip{position:absolute;z-index:630;top:14px;left:16px;right:112px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;}
+.layer-status{pointer-events:auto;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:rgba(15,19,27,.95);color:var(--text-2);font-size:11px;line-height:1.5;max-width:min(100%,360px);white-space:normal;overflow-wrap:anywhere;box-shadow:var(--shadow-sm);}
+.layer-status.warn,.layer-status.degraded{border-color:var(--yellow);color:var(--yellow);}
+.layer-status.alarm,.layer-status.bad{border-color:var(--red);color:var(--red);}
+.weather-start{position:absolute;z-index:635;left:16px;top:106px;max-width:calc(100% - 104px);padding:12px;border:1px solid var(--line);border-radius:8px;background:rgba(15,19,27,.96);box-shadow:var(--shadow-sm);}
+.weather-start>b{display:block;font-size:13px;font-weight:500;margin-bottom:8px;}
+.weather-start .row{flex-wrap:wrap;}
+.weather-start .btn{min-width:0;}
+.stage-empty .btn{margin:4px;}
+.map-surface-notice{top:auto;bottom:76px;}
+.pin-hint{top:110px;max-width:calc(100% - 100px);white-space:normal;}
+.timeline{position:relative;z-index:650;flex-wrap:wrap;gap:5px 10px;padding:7px 14px;min-width:0;}
+.timeline .tl-scrub{flex:1 1 170px;min-width:90px;}
+.timeline .tl-caption{flex:1 1 100%;max-width:100%;white-space:normal;font-size:11px;line-height:1.3;}
+.timeline .tl-time{min-width:65px;}
+#historyState{font-size:11px;color:var(--yellow);}
+.timeline-tools{position:relative;flex:none;}
+.timeline-tools>summary{cursor:pointer;list-style:none;font-size:11px;color:var(--text-2);padding:7px 9px;border:1px solid var(--line);border-radius:5px;}
+.timeline-tools>div{position:absolute;bottom:40px;right:0;width:310px;max-height:55vh;overflow:auto;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);}
+.timeline-tools .row{margin-bottom:8px;}
+.hourly-heading{display:flex;flex-direction:column;gap:4px;max-width:190px;flex:none;}
+.hourly-heading>b{font-size:12px;}
+.hourly-heading .note{font-size:10.5px;margin:0;}
+.hourly-row{max-height:210px;overflow-y:auto;gap:8px;}
+.hourly-cell{flex:0 0 82px;min-height:86px;position:relative;}
+.hourly-cell:hover,.hourly-cell[aria-expanded=true]{border-color:var(--accent);background:var(--raised);}
+.hourly-date{font-size:10px;color:var(--text-2);}
+.hourly-detail{position:fixed;z-index:700;bottom:95px;right:20px;padding:16px;max-width:min(460px,calc(100vw - 32px));max-height:55vh;overflow:auto;background:var(--surface);border:1px solid var(--accent-dim);border-radius:8px;box-shadow:var(--shadow);}
+.hourly-detail h3{margin-top:0;}
+.fc-what{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45;}
+.fc-what,.fc-name{overflow-wrap:anywhere;}
+.forecast .expired{opacity:.7;}
+#forecastStatus,#hourlyStatus,#condStatus,#alertRequestStatus{line-height:1.5;}
+#forecastStatus:empty,#hourlyStatus:empty,#condStatus:empty,#alertRequestStatus:empty{display:none;}
+.dialog{min-width:0;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px;}
+.dialog h2{font-size:18px;text-transform:none;letter-spacing:0;color:var(--text);}
+.dialog textarea{display:block;width:100%;min-height:220px;height:42vh;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:10px;font:12px/1.6 var(--mono);margin:10px 0;}
+.dialog>input,.dialog select{display:block;width:100%;margin:7px 0 12px;}
+.dialog .row{flex-wrap:wrap;gap:8px;}
+.watch-row{flex-wrap:wrap;align-items:flex-start;gap:6px;}
+.watch-name{flex:1 1 100%;}
+.watch-clear,.watch-hit,.watch-err{white-space:normal;}
+.watch-alert{border-left:3px solid var(--yellow);padding:5px 10px;margin:15px 0;}
+.watch-alert h3{font-size:15px;margin:5px 0;}
+.preserve-lines{white-space:pre-wrap;}
+@media(max-width:1100px){:root{--sidebar-w:320px;} .titlebar{gap:8px;}.coords{max-width:22vw;}.timeline{gap:4px 6px;}}
+@media(max-width:800px){.readout-k{font-size:9px;}.titlebar .sep{display:none;}.weather-start{top:138px;}.layer-status-strip{gap:4px;}.layer-status{padding:5px 7px;}.timeline .tl-scrub{flex-basis:100px;}.timeline-tools>div{width:270px;}.hourly-heading{max-width:150px;}}
+@media(orientation:portrait),(max-width:760px),(max-height:480px){
+  :root{--title-h:90px;--timeline-h:132px;--sidebar-w:100%;}
+  .titlebar{flex-wrap:wrap;overflow:visible;padding:8px;gap:5px 8px;align-content:center;}
+  .titlebar .coords{max-width:47vw;}.titlebar .spacer{display:none;}
+  .workspace{min-height:840px;}.sidebar{height:240px;min-height:240px;}.stage{min-height:600px;}
+  .layers-menu,body.no-sidebar .layers-menu{left:12px;top:12px;bottom:12px;width:min(344px,calc(100vw - 24px));max-height:calc(100vh - 24px);}
+  .layer-status-strip{left:10px;right:68px;top:8px;}.layer-status{max-width:100%;}
+  .weather-start{left:10px;top:146px;max-width:calc(100% - 78px);padding:8px;}
+  .weather-start .row{display:flex;flex-direction:column;align-items:stretch;}
+  .map-surface-notice{top:auto;bottom:100px;left:10px;transform:none;max-width:calc(100% - 78px);width:calc(100% - 78px);}
+  .timeline{align-content:center;gap:5px;padding:8px;}.timeline-tools>div{right:0;width:min(260px,85vw);}
+  .hourly-row{flex-wrap:wrap;}.hourly-heading{max-width:none;flex-basis:100%;}.hourly-cells{flex-basis:75%;}.hourly-detail{right:8px;bottom:12px;}
+  .stage-empty{padding:14px;}.toast{max-width:calc(100% - 24px);white-space:normal;}
+}
