@@ -186,4 +186,27 @@ if (radarRefreshes !== 1 || goesRefreshes !== 1) throw new Error('F5 auto-repeat
 const oldToggles = calls.filter(c => c === 'radar:toggle').length;
 press('R', false);
 if (calls.filter(c => c === 'radar:toggle').length !== oldToggles) throw new Error('normal shortcut escaped modal guard');
-console.log('PASS real ui.js boot, cap intent, dialog F5 ownership, and keyboard repeat policy');
+
+// K07: at the cap the budget panel names only work the cap is actually holding
+// back (J02's rule). Single-site and velocity radar have the timeline disabled,
+// so "loop playback" was paused work that could not exist for them.
+element('autoToggle').checked = false;
+element('radarAutoToggle').checked = false;
+element('labelsToggle').checked = false;
+WX.goes = { open: true, requested: false, refresh() {} };
+WX.mapview.map = null;
+WX.radar.open = true;
+WX.radar.hasLoop = false;              // SITE/velocity: one scan, no timeline
+WX.emit('data:updated', { capBytes: 4096, usedBytes: 8192, capHit: true, scope: 'session' });
+if (/loop playback/.test(element('budgetPaused').textContent)) {
+  throw new Error('the cap panel named loop playback for a radar product that has no loop: ' +
+    element('budgetPaused').textContent);
+}
+WX.radar.hasLoop = true;               // a composite loop with frames to replay
+WX.emit('data:updated', { capBytes: 4096, usedBytes: 8192, capHit: true, scope: 'session' });
+if (!/loop playback/.test(element('budgetPaused').textContent)) {
+  throw new Error('the cap panel stopped naming loop playback for a real loop: ' +
+    element('budgetPaused').textContent);
+}
+
+console.log('PASS real ui.js boot, cap intent, dialog F5 ownership, keyboard repeat policy, and truthful paused-work naming');

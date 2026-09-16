@@ -653,20 +653,58 @@
     renderMapStatus();
   }
 
+  // Age severity, worst-wins. '' is fine, 'warn' is amber, 'bad' is red.
+  const SEV_RANK = { '': 0, warn: 1, bad: 2 };
+  function worseSev(a, b) { return SEV_RANK[b] > SEV_RANK[a] ? b : a; }
+
+  // The frame's age classified once, so the title-bar readout and the
+  // always-visible on-map strip cannot disagree about it. Before this the strip
+  // did its own bare `fmtAge()`, which never said STALE and printed a
+  // future-stamped frame as "0s old" because fmtAge clamps negatives.
+  // `normal` marks the ordinary "N old" case: the freshness suffixes
+  // (unverified, unconfirmed) belong only there, since neither an unknown age
+  // nor a timestamp we refuse to believe is a frame whose age can be qualified.
+  function ageState() {
+    if (frameEpoch == null) return { text: 'age unknown', sev: 'warn', normal: false };
+    const age = radarNowS() - frameEpoch;
+    if (age < -SITE_MAX_FUTURE_S) {
+      // Ahead of the source's own clock: the timestamp cannot be believed,
+      // and printing "0s old" for it would be the most misleading option.
+      return { text: 'timestamp ahead of source', sev: 'bad', normal: false };
+    }
+    if (viewingHistory()) {
+      // Deliberately scrubbed back — old is the point, so don't cry stale.
+      return { text: WX.fmtAge(age) + ' back', sev: 'warn', normal: false };
+    }
+    let text = WX.fmtAge(age) + ' old', sev = '';
+    if (age > staleBadS()) { sev = 'bad'; text += ' · STALE'; }
+    else if (age > staleWarnS()) { sev = 'warn'; }
+    return { text: text, sev: sev, normal: true };
+  }
+
   function renderMapStatus() {
     const el = $('radarMapStatus');
     if (!el) return;
     const shown = open && activeLayer() && frameEpoch != null;
     let text = 'Radar · ' + (radarWaiting ? 'still waiting…' : radarBusy() ? 'loading ' + P().tag + '…' : radarFailure ? 'update failed' : shown ? P().tag : open ? 'no image' : 'off');
     if (pendingIdx != null && frames[pendingIdx]) text += ' · loading frame ' + WX.timeOf(frames[pendingIdx].time);
-    if (shown) text += ' · ' + (viewingHistory() ? 'History · ' : '') + P().readout + ' ' +
-      WX.timeOf(frameEpoch) + ' · ' + WX.fmtAge(radarNowS() - frameEpoch) + ' old' +
-      (clockVerified() ? '' : ' · unverified') +
-      (tileHealth ? tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here' : '') +
-      (siteUnconfirmed ? ' · source unconfirmed' : '');
+    let sev = radarFailure ? 'bad' : '';
+    if (shown) {
+      const st = ageState();
+      text += ' · ' + (viewingHistory() ? 'History · ' : '') + P().readout + ' ' +
+        WX.timeOf(frameEpoch) + ' · ' + st.text;
+      sev = worseSev(sev, st.sev);
+      if (st.normal && !clockVerified()) { text += ' · unverified'; sev = worseSev(sev, 'warn'); }
+      if (tileHealth) text += tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here';
+      if (st.normal && siteUnconfirmed) { text += ' · source unconfirmed'; sev = worseSev(sev, 'warn'); }
+    }
+    // Tile health colours the strip even when no frame is on screen to describe.
+    if (tileHealth) sev = tileHealth.state === 'partial' ? worseSev(sev, 'warn') : 'bad';
     if (open && WX.data.capHit) text += ' · automatic updates paused';
     el.textContent = text;
-    el.className = 'layer-status' + (radarFailure || tileHealth ? ' warn-note' : '');
+    // `warn-note` needs a `note` element to mean anything; the strip is a
+    // `.layer-status`, whose own colour classes are `warn` and `alarm`.
+    el.className = 'layer-status' + (sev === 'bad' ? ' alarm' : sev === 'warn' ? ' warn' : '');
   }
 
   function newGen() { return ++loadGen; }
@@ -757,8 +795,13 @@
     const overhead = isSiteProduct() ? 'up to ' + SITE_MAX_PROBES + ' small site metadata requests' :
       isSatProduct() ? '2–' + (1 + SAT_MAX_TIME_PROBES) + ' small header probes' : 'small metadata request';
     const actionQuote = '~' + WX.fmtBytes(frame) + ' tiles + ' + overhead;
+    // The visible quote names the selected product, because satellite tiles are
+    // the heaviest thing here at low zoom and calling them "radar tiles" would
+    // hide which choice made the number big.
+    const actionDetail = '~' + WX.fmtBytes(frame) + ' ' +
+      (isSatProduct() ? 'satellite' : 'radar') + ' tiles + ' + overhead;
     const actionCost = $('radarActionCost');
-    if (actionCost) actionCost.textContent = actionQuote +
+    if (actionCost) actionCost.textContent = actionDetail +
       (WX.data.capHit ? ' · manual action allowed over cap' : '');
     const startRadar = $('startRadarBtn');
     if (startRadar) {
@@ -771,14 +814,6 @@
       ? WX.goes.estimate().bytes : 0;
     const pan = mapBase + (open && activeLayer() ? frame : 0) + goesView;
     const pending = unloadedFrameCount();
-
-    // The headline number on the placeholder. It names the selected product,
-    // because satellite tiles are the heaviest thing here at low zoom and
-    // calling them "radar tiles" would hide which choice made the number big.
-    const imageryWord = isSatProduct() ? 'satellite' : 'radar';
-    $('priceValue').textContent = WX.fmtBytes(load);
-    $('priceDetail').textContent = baseTiles + ' map tiles + setup (' + WX.fmtBytes(base + BASEMAP_SETUP_BYTES) + ') + ' +
-      radarTiles + ' ' + imageryWord + ' tile' + (radarTiles === 1 ? '' : 's') + ' (' + WX.fmtBytes(frame) + ')';
 
     // The standing table in the DATA panel.
     const set = (rowId, valId, text, spent) => {
@@ -1069,35 +1104,19 @@
     if (!open || !activeLayer()) { $('frameReadout').hidden = true; return; }
     $('frameReadout').hidden = false;
     $('frameReadoutKey').textContent = P().readout;
-    let text, cls = 'age';
-    if (frameEpoch == null) {
-      text = 'age unknown'; cls = 'age warn';
-    } else {
-      const age = radarNowS() - frameEpoch;
-      if (age < -SITE_MAX_FUTURE_S) {
-        // Ahead of the source's own clock: the timestamp cannot be believed,
-        // and printing "0s old" for it would be the most misleading option.
-        text = 'timestamp ahead of source';
-        cls = 'age bad';
-      } else if (viewingHistory()) {
-        // Deliberately scrubbed back — old is the point, so don't cry stale.
-        text = WX.fmtAge(age) + ' back';
-        cls = 'age warn';
-      } else {
-        text = WX.fmtAge(age) + ' old';
-        if (age > staleBadS()) { cls = 'age bad'; text += ' · STALE'; }
-        else if (age > staleWarnS()) { cls = 'age warn'; }
-        // Say so rather than presenting a device-clock figure as established.
-        if (!clockVerified()) { text += ' · unverified'; if (cls === 'age') cls = 'age warn'; }
-        if (siteUnconfirmed) { text += ' · unconfirmed'; if (cls === 'age') cls = 'age warn'; }
-      }
+    const st = ageState();
+    let text = st.text, sev = st.sev;
+    if (st.normal) {
+      // Say so rather than presenting a device-clock figure as established.
+      if (!clockVerified()) { text += ' · unverified'; sev = worseSev(sev, 'warn'); }
+      if (siteUnconfirmed) { text += ' · unconfirmed'; sev = worseSev(sev, 'warn'); }
     }
     if (tileHealth) {
       text += tileHealth.state === 'partial' ? ' · TILE GAPS' : ' · TILES FAILED';
-      cls = tileHealth.state === 'partial' && cls !== 'age bad' ? 'age warn' : 'age bad';
+      sev = tileHealth.state === 'partial' ? worseSev(sev, 'warn') : 'bad';
     }
     el.textContent = text;
-    el.className = cls;
+    el.className = sev ? 'age ' + sev : 'age';
   }
 
   function startAgeTicker() {
@@ -1639,6 +1658,10 @@
     renderAge();
     renderLegend();
     caption('no live ' + P().name + ' here', message);
+    // The poll path reaches here without renderCosts(), so the Layers tag, the
+    // Refresh/Retry label and the DATA rows would keep describing the layer
+    // that was just removed. renderCosts() ends in renderRefreshState().
+    renderCosts();
   }
 
   /* A transport failure is not evidence that the picture on screen is wrong,
@@ -1660,6 +1683,8 @@
     captionShort(siteCaptionShort(activeSite.site, frameEpoch));
     captionAbout(message);
     renderAge();
+    // siteUnconfirmed is one of the inputs to the Retry label; repaint it.
+    renderRefreshState();
   }
 
   function populateSitePicker(candidates, selected) {
@@ -2429,6 +2454,9 @@
   WX.radar = {
     get open() { return open; },
     get loading() { return radarBusy(); },
+    // SITE and velocity are single scans with the timeline disabled, so the cap
+    // is holding back no playback for them (§J02: name only real paused work).
+    get hasLoop() { return open && isFrameProduct() && frames.length > 1; },
     renderRefreshState: renderRefreshState,
     toggle() { open ? closeRadar() : openRadar(); },
     openRadar: openRadar,

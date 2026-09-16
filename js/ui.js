@@ -205,7 +205,7 @@
     if ($('autoToggle').checked) items.push('automatic alert checks');
     if ($('condWithAlerts') && $('condWithAlerts').checked) items.push('alert-linked conditions refreshes');
     if (WX.radar.open && $('radarAutoToggle').checked) items.push('automatic radar refresh');
-    if (WX.radar.open) items.push('loop playback of uncached frames');
+    if (WX.radar.hasLoop) items.push('loop playback of uncached frames');
     if (WX.goes && WX.goes.requested) items.push('automatic satellite reloads');
     if (WX.mapview.map && WX.mapview.basemapEnabled !== false) items.push('automatic street-map loads');
     if ($('labelsToggle') && $('labelsToggle').checked) items.push('town names');

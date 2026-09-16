@@ -140,7 +140,7 @@ a:hover{color:var(--accent-2);}
 /* Numbers read against each other, or updated in place, get tabular figures so
    the row does not shift a pixel every 30 seconds. */
 .readout b,.age,.cost-v,.usage-v,.row-v,.tl-time,.coords,
-.cond-temp,.hourly-deg,.fc-temp,.sun-cell b,.price-v,.alert-left{
+.cond-temp,.hourly-deg,.fc-temp,.sun-cell b,.alert-left{
   font-family:var(--mono);font-variant-numeric:tabular-nums;
 }
 
@@ -153,7 +153,7 @@ kbd{
 
 /* One treatment for every label that names a field or a group, so the eye
    learns it once. */
-.readout-k,.panel-name,.layer-group-k,.costs-head,.saved-head,.price-k,
+.readout-k,.panel-name,.layer-group-k,.costs-head,.saved-head,
 .sun-k,.hourly-k,.row-k,.legend-title{
   font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
   color:var(--text-3);
@@ -742,6 +742,8 @@ body.picking .leaflet-container{cursor:crosshair;}
   white-space:nowrap;max-width:52%;overflow:hidden;text-overflow:ellipsis;}
 .watch-hit.Extreme{color:var(--red);}
 .watch-hit.Severe{color:var(--orange);}
+/* The severity word itself, so the row does not encode it in colour alone. */
+.watch-sev{font-weight:400;color:var(--text-2);}
 
 /* ---------- map ---------- */
 .stage{flex:1;position:relative;min-width:0;background:var(--bg);}
@@ -839,17 +841,6 @@ body.picking .leaflet-container{cursor:crosshair;}
   color:var(--text-3);font-size:12.5px;line-height:1.6;
 }
 
-.price-tag{
-  display:flex;flex-direction:column;align-items:center;gap:5px;
-  margin:0 0 22px;padding:20px 34px;
-  border:1px solid var(--line);border-radius:11px;
-  background:var(--surface);box-shadow:var(--shadow);
-}
-.price-k{display:block;}
-.price-v{
-  font-size:36px;font-weight:600;line-height:1.1;color:var(--accent);letter-spacing:-.02em;
-}
-.price-sub{font-size:12px;color:var(--text-3);}
 .empty-note{margin:16px 0 0;font-size:12.5px;color:var(--yellow);max-width:46ch;line-height:1.6;}
 .empty-note:empty{display:none;}
 .empty-hint{margin:14px 0 0;font-size:12px;color:var(--text-3);}
@@ -1135,7 +1126,13 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .watch-row{flex-wrap:wrap;align-items:flex-start;gap:6px;}
 .watch-name{flex:1 1 100%;}
 .watch-clear,.watch-hit,.watch-err{white-space:normal;}
-.watch-alert{border-left:3px solid var(--yellow);padding:5px 10px;margin:15px 0;}
+.watch-alert{border-left:3px solid var(--blue);padding:5px 10px;margin:15px 0;}
+/* Mirrors .alert.* above: the dialog had no severity rules at all, so a Tornado
+   Warning and a Small Craft Advisory were drawn identically. */
+.watch-alert.Extreme{border-left-color:var(--red);background:var(--red-wash);}
+.watch-alert.Severe{border-left-color:var(--orange);background:var(--orange-wash);}
+.watch-alert.Moderate{border-left-color:var(--yellow);}
+.watch-alert.Minor,.watch-alert.Unknown{border-left-color:var(--blue);}
 .watch-alert h3{font-size:15px;margin:5px 0;}
 .preserve-lines{white-space:pre-wrap;}
 @media(max-width:1100px){:root{--sidebar-w:320px;} .titlebar{gap:8px;}.coords{max-width:22vw;}.timeline{gap:4px 6px;}}

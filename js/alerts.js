@@ -896,6 +896,7 @@
     $('watchDetailBody').innerHTML = '<p class="note">Checked ' + WX.escapeHtml(WX.stampOf(new Date(row.checkedAt))) +
       '. Not monitored automatically. ' + (row.clock.source === 'client' ? 'Expiry uses an unverified device clock.' : 'Expiry uses the response clock.') + '</p>' +
       (list.length ? list.map(f => '<article class="watch-alert ' + sevOf(f) + '"><h3>' + WX.escapeHtml(text(f.properties.event)) +
+        '<span class="watch-sev"> &middot; ' + WX.escapeHtml(sevOf(f)) + '</span>' +
         // Same rule as the main list: no stated end is "n/a", never the epoch.
         '</h3><p>' + WX.escapeHtml(text(f.properties.areaDesc)) + '</p><p>Until ' +
         (expiryOf(f) ? WX.escapeHtml(WX.stampOf(new Date(expiryOf(f)))) : 'n/a') + '</p><p class="preserve-lines">' +
@@ -978,7 +979,9 @@
       const what = r.error
         ? '<span class="watch-err">Could not check</span><details><summary>Details</summary>' + WX.escapeHtml(r.error) + '</details>'
         : top
+          // Colour alone is not a severity: name it, as the main list does.
           ? '<span class="watch-hit ' + sev + '">' + WX.escapeHtml(text(top.properties && top.properties.event) || 'Weather alert') +
+            '<span class="watch-sev"> &middot; ' + WX.escapeHtml(sev) + '</span>' +
             (r.list.length > 1 ? ' +' + (r.list.length - 1) : '') + '</span>'
           : '<span class="watch-clear">No active NWS alerts</span>';
       return '<div class="watch-row"><span class="watch-name">' +

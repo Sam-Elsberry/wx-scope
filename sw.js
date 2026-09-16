@@ -7,7 +7,7 @@
 
    Bump SHELL_BUILD whenever a shell file changes. */
 
-const SHELL_BUILD = 40;
+const SHELL_BUILD = 42;
 const REGISTRATION_SCOPE = self.registration && self.registration.scope
   ? self.registration.scope : self.location.origin + '/';
 // Cache Storage is origin-global. Encoding the full registration scope keeps
@@ -52,7 +52,6 @@ const SHELL = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'icons/apple-touch-icon.png',
   'icons/favicon-32.png'
 ];
 

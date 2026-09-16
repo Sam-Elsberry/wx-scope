@@ -50,8 +50,20 @@ a site product" is no longer the same question as "still the same product".
   an explanation beats plausible-and-wrong.
 - The frame age in the title bar goes amber at 15 minutes and red + `STALE` at
   30. If you add a product, wire it into `renderAge`.
+- **One classification, every surface.** `ageState()` in `radar.js` decides the
+  age phrase *and* its severity (`''` / `'warn'` / `'bad'`); both `renderAge`
+  (title bar) and `renderMapStatus` (the always-visible on-map strip) render
+  from it. Never call `WX.fmtAge()` straight into a status surface: it clamps a
+  negative age to `0s`, which is how a future-stamped frame once read as fresh
+  on the strip while the title bar said "timestamp ahead of source" (K01).
+- **A status strip's colour class has to be one the stylesheet applies to it.**
+  The on-map strips are `.layer-status`, which defines `warn` and `alarm`.
+  `warn-note` is styled only as `.note.warn-note` and does nothing there (K04).
 - **The caption, the timeline time, the legend and the layer on screen must
-  always agree.** Several past bugs were exactly this disagreement.
+  always agree.** Several past bugs were exactly this disagreement. That
+  includes the surfaces outside the map: when a poll removes imagery, the
+  Layers tag, the Refresh/Retry label and the DATA rows have to be repainted
+  too, since nothing else in the poll cycle touches them (K03).
 
 **Product switching is transactional** (`discardProduct` in `radar.js`). The
 outgoing product's imagery comes off the map *before* the interface adopts the

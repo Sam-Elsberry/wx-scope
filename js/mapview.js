@@ -854,14 +854,6 @@
         map.setView([lat, lon], map.getZoom());
         if (hereMarker) hereMarker.setLatLng([lat, lon]);
       });
-    },
-
-    // Restored by radar.js once the map is actually open, not before —
-    // there's nothing to label while the map is unloaded.
-    restoreLabelsPref() {
-      // Strict: town labels are a paid Overpass request, and by truthiness the
-      // stored JSON string "false" restored them and spent the data.
-      if (WX.store.bool('townLabels', false)) WX.mapview.setLabelsEnabled(true);
     }
   };
 

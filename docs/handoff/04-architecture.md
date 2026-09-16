@@ -43,6 +43,7 @@ Modules never reach into each other; they use `WX.on` / `WX.emit`.
 | `alerts:new` | Alerts appeared that weren't there last check. |
 | `radar` | `{open: bool}` — radar loaded or unloaded. |
 | `goes` | `{open, band?, satellite?, epoch?}` — the independent GOES overlay committed or closed. |
+| `conditions` | `{checked: bool}` — a current-conditions observation committed or was cleared (a failed refresh, or a station remap). `ui.js` renders the "Weather (not) checked for X" start card from it. Not emitted from the `location` handler: `location` already repaints that card, and emitting inside it would repaint twice. |
 | `map` | `{open: bool}` — the persistent location map was created or destroyed. |
 | `map:click` | Leaflet click, payload is the Leaflet event (has `.latlng`). Both location picking and storm motion listen; each checks the other's mode first. |
 | `map:viewchange` | `movestart`/`zoomstart` — fires *before* the view moves, so listeners can drop cached layers before Leaflet asks them for tiles. |

@@ -300,6 +300,38 @@ async function run() {
       } finally { await h.context.close(); }
     });
 
+    await step('K06 watchlist names severity in the row and the details dialog', async () => {
+      const h = await fixture(browser, { storage: { location, savedPlaces: [{ lat: 35.47, lon: -97.52, name: 'Same point' }] } });
+      try {
+        h.state.warnings = [alert('sev-warning')];
+        await h.page.locator('#watchBtn').click();
+        await h.page.locator('.watch-details').waitFor();
+        // The row said "Severe Thunderstorm Warning" in orange and nothing else,
+        // so the severity was carried by colour alone.
+        assert.match(await text(h.page, '#watchList'), /Severe Thunderstorm Warning\s*·\s*Severe/,
+            'K06: the watchlist row still encodes severity in colour alone');
+        await h.page.locator('.watch-details').click();
+        const body = await text(h.page, '#watchDetailBody');
+        assert.match(body, /Severe Thunderstorm Warning\s*·\s*Severe/,
+            'K06: the details dialog named no severity at all');
+        // And the article takes the matching border, as the main list does.
+        const borders = await h.page.evaluate(() => {
+          const el = document.querySelector('#watchDetailBody .watch-alert');
+          const style = getComputedStyle(el);
+          const probe = document.createElement('div');
+          probe.style.color = 'var(--orange)';
+          document.body.appendChild(probe);
+          const orange = getComputedStyle(probe).color;
+          probe.remove();
+          return { has: el.classList.contains('Severe'), border: style.borderLeftColor, orange };
+        });
+        assert.strictEqual(borders.has, true);
+        assert.strictEqual(borders.border, borders.orange,
+            'K06: .watch-alert.Severe has no rule, so every severity drew identically');
+        assert.deepStrictEqual(h.state.errors, []);
+      } finally { await h.context.close(); }
+    });
+
     await step('J04 watch details never print an epoch expiry', async () => {
       const h = await fixture(browser, { storage: { location, savedPlaces: [{ lat: 35.47, lon: -97.52, name: 'Same point' }] } });
       try {
