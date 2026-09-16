@@ -501,6 +501,7 @@
       $('condBody').innerHTML =
         '<p class="hint">Station mapping changed; conditions have not been checked yet.</p>';
       announceConditions('Station mapping changed. Conditions have not been checked yet.');
+      announceChecked();
     } else if (obs) {
       render();
     }
@@ -694,6 +695,7 @@
       setText('condStatus', '');
       announceConditions('Conditions updated. ' +
         observationAgeText(observationAge(obs.timestamp, obsClockSkewMs)) + '.');
+      announceChecked();
     } catch (e) {
       if (!current()) return;
       // A failed refresh is not an observation. Clear the authoritative model
@@ -702,6 +704,7 @@
       obs = null;
       obsClockSkewMs = null;
       stopObservationAgeTimer();
+      announceChecked();
       if (e && e.name === 'AbortError' && operation.auto && WX.data.capHit) {
         $('condBody').innerHTML = '<p class="hint">Automatic conditions stopped at the data cap.</p>';
         setText('condStatus', 'Automatic conditions stopped at the data cap. A manual Refresh conditions remains available at the displayed cost.');
@@ -920,6 +923,14 @@
       $('sunState').className = 'sun-state dark';
     }
   }
+
+  // ui.js's start card ("Weather not checked for X") has subscribed to
+  // `conditions` since the card existed, but nothing ever emitted it, so a
+  // conditions-only check left the card offering Check alerts / Show radar
+  // under a panel that plainly showed current conditions. Emitted wherever an
+  // observation commits or clears — except the `location` handler, which
+  // already repaints the card through the `location` event itself.
+  function announceChecked() { WX.emit('conditions', { checked: !!obs }); }
 
   function render() {
     if (!obs) return;

@@ -158,6 +158,12 @@ function observation(description) {
 (async () => {
   WX.conditions.initUI();
 
+  // K05: the start card in ui.js has always subscribed to `conditions`, but
+  // nothing emitted it, so a conditions-only check left the card saying
+  // "Weather not checked for X" over a panel showing current conditions.
+  const checkedEvents = [];
+  WX.on('conditions', payload => checkedEvents.push(payload));
+
   // D12 observation: the failed attempt replaces both DOM and model.
   route = url => {
     assert.strictEqual(url, OLD_OBS);
@@ -166,6 +172,9 @@ function observation(description) {
   await WX.conditions.refresh();
   assert.match(element('condBody').innerHTML, /Clear/);
   assert.match(WX.conditions.summary(), /Clear/);
+  assert.strictEqual(checkedEvents.length, 1,
+    'K05: a committed observation announced nothing, so the start card never learned of it');
+  assert.strictEqual(checkedEvents[0].checked, true);
 
   route = url => {
     assert.strictEqual(url, OLD_OBS);
@@ -176,6 +185,10 @@ function observation(description) {
   assert.match(observationFailure, /Could not read conditions/);
   assert.strictEqual(WX.conditions.summary(), null,
     'failed refresh left the old observation authoritative to summaries');
+  assert.strictEqual(checkedEvents.length, 2,
+    'K05: a failed refresh cleared the observation without telling the start card');
+  assert.strictEqual(checkedEvents[1].checked, false,
+    'K05: a failed refresh left the card claiming this place had been checked');
   element('unitsToggle').onclick();
   assert.strictEqual(element('condBody').innerHTML, observationFailure,
     'unit toggle resurrected the observation replaced by a failure');

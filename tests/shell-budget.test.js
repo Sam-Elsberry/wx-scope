@@ -15,6 +15,7 @@ const swSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const uiSource = fs.readFileSync(path.join(root, 'js', 'ui.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
+const css = fs.readFileSync(path.join(root, 'css', 'wx.css'), 'utf8');
 
 const shellMatch = swSource.match(/const SHELL = \[([\s\S]*?)\n\];/);
 if (!shellMatch) throw new Error('could not read SHELL from sw.js');
@@ -83,6 +84,24 @@ for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
 for (const icon of manifest.icons || []) referenced.add(icon.src);
 const uncached = Array.from(referenced).filter(value => !SHELL.includes(value));
 
+// ...and the reverse, which nothing checked: a SHELL entry nothing references
+// is a file every "Save offline copy" downloads and the meter charges for.
+// `./` is the app itself; the vendor licence files are a distribution
+// obligation rather than something the page loads.
+// A stylesheet's own url() assets count as referenced too, so a future
+// CSS-only image in SHELL is not mistaken for a dead entry.
+for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
+  const value = m[1];
+  if (/^(?:https?:|data:|\/\/)/.test(value)) continue;
+  referenced.add(path.posix.normalize(path.posix.join('css', value)));
+}
+// `./` and `index.html` are the app itself; the vendor licence files are a
+// distribution obligation rather than something the page loads.
+const UNREFERENCED_BY_DESIGN = new Set(['./', 'index.html',
+  ...SHELL.filter(value => /-LICENSE\.txt$/.test(value))]);
+const unreferenced = SHELL.filter(value =>
+  !referenced.has(value) && !UNREFERENCED_BY_DESIGN.has(value));
+
 console.log('shell: ' + SHELL.length + ' entries, ' + downloads.size + ' distinct downloads, ' +
   total.toLocaleString('en-US') + ' bytes');
 console.log('reservation: ' + RESERVED.toLocaleString('en-US') + ' bytes, ' +
@@ -91,6 +110,10 @@ console.log('reservation: ' + RESERVED.toLocaleString('en-US') + ' bytes, ' +
 
 if (uncached.length) {
   throw new Error('the page loads files the worker does not cache: ' + uncached.join(', '));
+}
+if (unreferenced.length) {
+  throw new Error('the worker caches files nothing references, so every offline copy pays for ' +
+    'them: ' + unreferenced.join(', ') + ' — drop the entry, or link the file deliberately');
 }
 if (headroom < 0) {
   throw new Error('the offline-shell reservation no longer covers the shell with its declared margin ' +

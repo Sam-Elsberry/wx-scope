@@ -150,7 +150,7 @@ function harness() {
     map: null,
     ensure() { if (!this.map) this.map = new FakeMap(); return this.map; },
     destroy() { this.map = null; },
-    invalidate() {}, restoreLabelsPref() {}, zoomBy() {}, recenter() {},
+    invalidate() {}, zoomBy() {}, recenter() {},
     clearProjection() {}, clearMotion() {}, drawProjection() {}
   };
 
@@ -852,7 +852,9 @@ async function openSatellite(h, epoch, product) {
     }
     assert.match(h.elements.get('histSlider')['aria-valuetext'], /imagery frame/i);
     assert.doesNotMatch(h.elements.get('histSlider')['aria-valuetext'], /radar/i);
-    assert.match(h.elements.get('priceDetail').textContent, /satellite tile/i,
+    // K11: this assertion used to read #priceDetail, a permanently-hidden span.
+    // The same guarantee now lives on the visible quote.
+    assert.match(h.elements.get('radarActionCost').textContent, /satellite tile/i,
       'satellite cost detail was labelled as radar');
     assert.match(h.elements.get('loadRadarBtn').textContent, /Show satellite/i,
       'satellite load action was labelled as radar');

@@ -199,7 +199,7 @@ const radarWX = {
   $: element,
   state: { lat: 35.47, lon: -97.52 },
   data: { capHit: false },
-  mapview: { map: null, ensure() {}, destroy() {}, invalidate() {}, restoreLabelsPref() {} },
+  mapview: { map: null, ensure() {}, destroy() {}, invalidate() {} },
   nexrad: { nearest: () => [], iemId: s => s },
   alerts: { activeFeatures: [] },
   location: { cancelPicking() {} },

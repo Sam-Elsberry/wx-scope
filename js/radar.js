@@ -795,8 +795,13 @@
     const overhead = isSiteProduct() ? 'up to ' + SITE_MAX_PROBES + ' small site metadata requests' :
       isSatProduct() ? '2–' + (1 + SAT_MAX_TIME_PROBES) + ' small header probes' : 'small metadata request';
     const actionQuote = '~' + WX.fmtBytes(frame) + ' tiles + ' + overhead;
+    // The visible quote names the selected product, because satellite tiles are
+    // the heaviest thing here at low zoom and calling them "radar tiles" would
+    // hide which choice made the number big.
+    const actionDetail = '~' + WX.fmtBytes(frame) + ' ' +
+      (isSatProduct() ? 'satellite' : 'radar') + ' tiles + ' + overhead;
     const actionCost = $('radarActionCost');
-    if (actionCost) actionCost.textContent = actionQuote +
+    if (actionCost) actionCost.textContent = actionDetail +
       (WX.data.capHit ? ' · manual action allowed over cap' : '');
     const startRadar = $('startRadarBtn');
     if (startRadar) {
@@ -809,14 +814,6 @@
       ? WX.goes.estimate().bytes : 0;
     const pan = mapBase + (open && activeLayer() ? frame : 0) + goesView;
     const pending = unloadedFrameCount();
-
-    // The headline number on the placeholder. It names the selected product,
-    // because satellite tiles are the heaviest thing here at low zoom and
-    // calling them "radar tiles" would hide which choice made the number big.
-    const imageryWord = isSatProduct() ? 'satellite' : 'radar';
-    $('priceValue').textContent = WX.fmtBytes(load);
-    $('priceDetail').textContent = baseTiles + ' map tiles + setup (' + WX.fmtBytes(base + BASEMAP_SETUP_BYTES) + ') + ' +
-      radarTiles + ' ' + imageryWord + ' tile' + (radarTiles === 1 ? '' : 's') + ' (' + WX.fmtBytes(frame) + ')';
 
     // The standing table in the DATA panel.
     const set = (rowId, valId, text, spent) => {
