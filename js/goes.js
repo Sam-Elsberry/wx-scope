@@ -199,7 +199,12 @@
           (shown.severity ? ' · ' + (shown.severity === 'alarm' ? 'check image age/health' : 'age warning') : '') +
           (WX.viewspend && WX.viewspend.holding ? ' · paused for this view' : '') +
           (WX.data.capHit ? ' · automatic updates paused' : '') : 'Satellite · off';
-      mapStatus.className = 'layer-status' + (tileHealth || failure ? ' warn-note' : '');
+      // `warn-note` needs a `note` element to mean anything; `.layer-status`
+      // defines `warn` and `alarm`. Take the same severity the text already
+      // carries, so the strip cannot say "check image age/health" in grey.
+      const mapSev = failure || (tileHealth && tileHealth.state !== 'partial') ? 'alarm' :
+        (shown && shown.severity) ? shown.severity : tileHealth ? 'warn' : '';
+      mapStatus.className = 'layer-status' + (mapSev ? ' ' + mapSev : '');
     }
     const cancel = $('goesCancelBtn');
     if (cancel) cancel.hidden = !loading;

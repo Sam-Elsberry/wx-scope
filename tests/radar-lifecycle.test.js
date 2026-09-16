@@ -925,8 +925,57 @@ async function openSatellite(h, epoch, product) {
     assert.strictEqual(row.hidden, true, 'the satellite picker outlived the satellite product');
   }
 
+  /* K01 — the on-map strip classifies the frame's age, not just prints it.
+     The strip used to call fmtAge() directly: it never said STALE, and because
+     fmtAge clamps a negative age it showed a future-stamped frame as "0s old"
+     while the title-bar readout for the same frame said "ahead of source". */
+  {
+    const h = harness();
+    // 31 minutes: past STALE_BAD_S (30 min) for the composite product.
+    await openComposite(h, [now - 31 * 60]);
+    const age = h.elements.get('frameAge'), strip = h.elements.get('radarMapStatus');
+    assert.match(age.textContent, /STALE/, 'the readout stopped classifying a 31-minute-old frame');
+    assert.match(strip.textContent, /STALE/,
+      'the on-map strip printed a 31-minute-old frame as an ordinary age');
+    assert.match(age.className, /\bbad\b/);
+    assert.match(strip.className, /\balarm\b/,
+      'the strip stayed neutral grey while the readout was red');
+    assert.doesNotMatch(strip.className, /warn-note/,
+      'the strip still uses a class that only styles .note elements');
+  }
+  {
+    const h = harness();
+    // 10 minutes ahead: past SITE_MAX_FUTURE_S (5 min), inside the composite
+    // 24-hour admission bound, so the frame loads and must then be disowned.
+    await openComposite(h, [now + 10 * 60]);
+    const age = h.elements.get('frameAge'), strip = h.elements.get('radarMapStatus');
+    assert.match(age.textContent, /ahead of source/);
+    assert.match(strip.textContent, /ahead of source/,
+      'the on-map strip printed a future-stamped frame as "0s old"');
+    assert.doesNotMatch(strip.textContent, /0s old/);
+    assert.match(strip.className, /\balarm\b/);
+  }
+
+  /* K03 — a poll that takes single-site imagery down repaints every surface
+     that was describing it, not just the map, caption and strip. */
+  {
+    const h = harness();
+    await openSite(h, now - 300);
+    assert.match(h.elements.get('radarStateTag').textContent, /Radar · on/);
+    assert.strictEqual(h.elements.get('radarRefreshBtn').textContent, 'Refresh radar');
+    // Metadata that answers with no current scan at all.
+    h.setFetcher(() => response({ meta: {} }));
+    await h.poll();
+    assert.match(h.elements.get('radarStateTag').textContent, /no image/,
+      'the Layers tag still called a removed layer "on"');
+    assert.strictEqual(h.elements.get('radarRefreshBtn').textContent, 'Retry radar',
+      'the button still offered Refresh for imagery that is no longer on the map');
+    assert.doesNotMatch(h.elements.get('costLoadRow').textContent, /loaded/,
+      'the DATA row still described a loaded layer after the poll removed it');
+  }
+
   console.log('PASS radar CORS clock safety, tile outcomes, location/site ownership, ' +
-    'view-change retention, and satellite picker ownership');
+    'view-change retention, satellite picker ownership, age classification, and poll teardown repaints');
 })().catch(error => {
   console.error('FAIL ' + (error && error.stack || error));
   process.exitCode = 1;

@@ -229,6 +229,12 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'goes.js'), 
     'I02: exported summary concealed total visible tile failure');
   assert.match(element('goesMapStatus').textContent, /imagery unavailable/,
     'Q06: closed Layers concealed unusable satellite imagery');
+  // K04: the strip used to take `warn-note`, which only styles `.note`
+  // elements, so it stayed neutral grey while saying imagery was unavailable.
+  assert.match(element('goesMapStatus').className, /\balarm\b/,
+    'K04: the on-map strip stayed grey while reporting unusable imagery');
+  assert.doesNotMatch(element('goesMapStatus').className, /warn-note/,
+    'K04: the strip still uses a class the stylesheet does not apply to it');
   const failedAnnouncement = element('goesAnnouncements').textWrites;
   runTimer(15000);
   assert.strictEqual(element('goesAnnouncements').textWrites, failedAnnouncement);
@@ -239,6 +245,11 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'goes.js'), 
   visible.emit('load');
   assert.match(element('goesStatus').textContent, /1 of 2 visible tiles failed/);
   assert.match(WX.goes.summary(), /1 of 2 visible tiles failed/);
+  // Degraded, not dead: warning colour rather than the alarm above.
+  assert.match(element('goesMapStatus').className, /\bwarn\b/,
+    'K04: a partial tile failure left the strip unmarked');
+  assert.doesNotMatch(element('goesMapStatus').className, /alarm/,
+    'K04: a partial tile failure was escalated to the alarm colour');
   visible.emit('loading');
   visible.emit('tileload');
   visible.emit('tileload');

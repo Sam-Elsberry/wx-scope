@@ -85,4 +85,16 @@ const normalRatio = contrast(token('text-3'), token('surface'));
 assert.ok(expiredRatio < normalRatio,
   '--text-expired is not dimmer than --text-3, so expired items read as current');
 
-console.log('PASS css token contrast (K02: expired alerts and forecast periods clear AA)');
+// K04: a class only colours an element if the stylesheet applies it to that
+// element. `.note.warn-note` requires class `note`; the on-map layer strips are
+// `.layer-status`, whose own colour classes are `warn` and `alarm`. Both strips
+// used to build `'layer-status' + ' warn-note'` and stay neutral grey.
+for (const file of ['radar.js', 'goes.js']) {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'js', file), 'utf8');
+  assert.ok(!/'layer-status'[^;\n]*warn-note/.test(js),
+    file + ' colours a .layer-status strip with warn-note, which only styles .note elements (K04)');
+}
+assert.ok(/\.layer-status\.warn\b/.test(css) && /\.layer-status\.alarm\b/.test(css),
+  'the .layer-status warn/alarm rules the strips depend on are gone');
+
+console.log('PASS css token contrast (K02: expired alerts and forecast periods clear AA; K04: layer strips use applied classes)');
