@@ -436,13 +436,25 @@
      Search and pin make it easy to move around, but the point of a weather
      console is usually two or three places you keep coming back to. */
 
+  // A saved place may carry the IANA zone of the place itself, so the
+  // watchlist can print its times in its own clock rather than this one's.
+  // It is optional by construction: places saved before this existed, and
+  // places whose /points response was never read, simply do not have one.
+  function validZone(value) {
+    if (typeof value !== 'string' || !value) return false;
+    try { new Intl.DateTimeFormat(undefined, { timeZone: value }); return true; }
+    catch (e) { return false; }
+  }
+
   function savedPlace(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) ||
         typeof value.lat !== 'number' || typeof value.lon !== 'number' ||
         !valid(value.lat, value.lon)) return null;
     const name = locationName(value.name);
     if (!name) return null;
-    return { lat: value.lat, lon: value.lon, name: name };
+    const place = { lat: value.lat, lon: value.lon, name: name };
+    if (validZone(value.zone)) place.zone = value.zone;
+    return place;
   }
 
   function savedList() {
@@ -457,6 +469,38 @@
     return clean;
   }
 
+  // Saving the place you are standing in already treats this as the same
+  // place, so zone stamping uses the same tolerance rather than a second one.
+  const SAVED_MATCH_DEG = 0.01;
+  function atCurrentLocation(place) {
+    return WX.hasLocation() &&
+      Math.abs(place.lat - WX.state.lat) < SAVED_MATCH_DEG &&
+      Math.abs(place.lon - WX.state.lon) < SAVED_MATCH_DEG;
+  }
+
+  /* A saved place learns its own zone for free: conditions.js reads it from
+     that place's /points response while you are standing there, and core.js
+     announces it. Nothing is fetched to find one, because a watchlist that
+     spent a request per place to pretty-print a timestamp would be exactly
+     the kind of silent cost this app exists to refuse. */
+  function applyCurrentZone(list) {
+    const zone = typeof WX.getTimeZone === 'function' ? WX.getTimeZone() : null;
+    if (!zone) return false;
+    let changed = false;
+    list.forEach(place => {
+      if (atCurrentLocation(place) && place.zone !== zone) {
+        place.zone = zone;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  function rememberZone() {
+    const list = savedList();
+    if (applyCurrentZone(list)) writeSaved(list);
+  }
+
   // Anything that changes the saved list says so, because the alerts panel
   // prices its watchlist check off the length of it.
   function writeSaved(list) {
@@ -465,6 +509,7 @@
       const place = savedPlace(value);
       if (place && clean.length < MAX_SAVED) clean.push(place);
     });
+    applyCurrentZone(clean);
     WX.store.set('savedPlaces', clean);
     renderSaved();
     WX.emit('saved:changed', clean);
@@ -563,7 +608,7 @@
   function saveCurrent() {
     if (!WX.hasLocation()) { $('locText').textContent = 'Choose a location first.'; return; }
     const list = savedList();
-    const existing = list.find(p => Math.abs(p.lat-WX.state.lat)<0.01 && Math.abs(p.lon-WX.state.lon)<0.01);
+    const existing = list.find(atCurrentLocation);
     const place = existing || {lat:WX.state.lat,lon:WX.state.lon,
       name:String(placeName || (WX.state.lat.toFixed(2)+', '+WX.state.lon.toFixed(2))).slice(0,MAX_SAVED_NAME_LENGTH)};
     editSaved(place,!!existing);
@@ -681,6 +726,10 @@
       [$('latIn'), $('lonIn')].forEach(el => {
         el.addEventListener('keydown', e => { if (e.key === 'Enter') $('locSetBtn').click(); });
       });
+
+      // The zone usually arrives after the place does: it is read from the
+      // /points response, which is fetched when conditions are checked.
+      WX.on('timezone', rememberZone);
 
       WX.on('map:click', e => {
         if (!picking || !e || !e.latlng) return;

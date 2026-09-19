@@ -153,9 +153,15 @@ window.WX = window.WX || {};
   };
   WX.getTimeZone = () => zone;
 
-  function zoned(extra) {
+  /* `override` names a zone other than the active location's, for surfaces
+     that print somewhere else's times — the watchlist reports on places you
+     are not standing in. An empty override means "not known", which falls
+     back to the active zone rather than silently claiming it is the place's
+     own; every stamp carries a zone abbreviation, so the reader can tell. */
+  function zoned(extra, override) {
     const o = Object.assign({}, extra);
-    if (zone) o.timeZone = zone;
+    const z = override || zone;
+    if (z) o.timeZone = z;
     return o;
   }
 
@@ -169,14 +175,16 @@ window.WX = window.WX || {};
 
   // For alert onset/expiry, which routinely cross midnight: name the day when
   // it isn't today, because "until 3:00 AM" reads as "in the past" otherwise.
-  WX.stampOf = function (value) {
+  WX.stampOf = function (value, overrideZone) {
     const d = value instanceof Date ? value : new Date(value);
     if (isNaN(d.getTime())) return 'n/a';
-    const dayOf = x => x.toLocaleDateString([], zoned({ year: 'numeric', month: '2-digit', day: '2-digit' }));
+    // "Is it today" has to be asked in the same zone the time is printed in,
+    // or a stamp can name a weekday it does not belong to.
+    const dayOf = x => x.toLocaleDateString([], zoned({ year: 'numeric', month: '2-digit', day: '2-digit' }, overrideZone));
     const sameDay = dayOf(d) === dayOf(new Date());
     return d.toLocaleString([], zoned(sameDay
       ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }
-      : { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }));
+      : { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }, overrideZone));
   };
 
   // Empty unless the location's zone differs from this machine's, in which case

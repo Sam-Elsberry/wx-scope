@@ -51,9 +51,28 @@ function harness(options = {}) {
     if (!elements.has(id)) {
       elements.set(id, {
         id, innerHTML: '', textContent: '', className: '', hidden: false,
-        checked: false, value: '', disabled: false, dataset: {},
+        checked: false, value: '', disabled: false, dataset: {}, open: false,
         classList: { add() {}, remove() {}, toggle() { return false; } },
-        querySelectorAll() { return []; }, querySelector() { return null; }
+        focus() {}, showModal() { this.open = true; }, close() { this.open = false; },
+        // Enough of querySelectorAll to reach the delegated buttons the
+        // watchlist writes: the nodes for one rendering are stable, so a test
+        // can invoke the handler the code just attached.
+        querySelectorAll(selector) {
+          const cls = String(selector).replace(/^\./, '');
+          const key = cls + '|' + (this.innerHTML || '');
+          if (!this.nodeCache) this.nodeCache = new Map();
+          if (!this.nodeCache.has(key)) {
+            const nodes = [];
+            const pattern = new RegExp('class="[^"]*' + cls + '[^"]*" data-watch="(\\d+)"', 'g');
+            let match;
+            while ((match = pattern.exec(this.innerHTML || ''))) {
+              nodes.push({ dataset: { watch: match[1] }, onclick: null });
+            }
+            this.nodeCache.set(key, nodes);
+          }
+          return this.nodeCache.get(key);
+        },
+        querySelector() { return null; }
       });
     }
     return elements.get(id);
@@ -135,7 +154,7 @@ function harness(options = {}) {
       return Math.floor(seconds) + 's';
     },
     fmtBytes(bytes) { return bytes + ' B'; },
-    stampOf(value) { return new FakeDate(value).toISOString(); },
+    stampOf(value, zone) { return new FakeDate(value).toISOString() + (zone ? ' [' + zone + ']' : ''); },
     zoneNote() { return ''; },
     toast() {},
     mapview: { map: null, fitGeometry() {} },
@@ -452,6 +471,83 @@ function harness(options = {}) {
   assert.match(malformedWatch.elements.get('watchAnnounce').textContent,
     /1 could not be checked/,
     'a failed saved-place check was announced as though it had succeeded');
+
+  /* #24: severity filtering and per-place zones.
+
+     The filter is a threshold over rows already in hand. It must repaint
+     without re-checking (the check is a paid request per place), it must
+     never let a place it has filtered read as clear, and it can never hide
+     something more severe than what it shows. */
+  let watchFetches = 0;
+  const filtered = harness({
+    now: fastClientNow,
+    savedPlaces: () => [
+      { name: 'Home', lat: 41, lon: -76, zone: 'America/Chicago' },
+      { name: 'Folks', lat: 30, lon: -90 }
+    ],
+    trackedFetch: async () => {
+      watchFetches++;
+      return response({
+        updated: new Date(serverNow).toISOString(),
+        features: [watchFetches === 1
+          ? feature('watch-severe', 'Tornado Warning', serverNow + 3600 * 1000, 'Severe')
+          : feature('watch-minor', 'Frost Advisory', serverNow + 3600 * 1000, 'Minor')]
+      }, new Date(serverNow).toUTCString());
+    }
+  });
+  filtered.init();
+  await filtered.elements.get('watchBtn').onclick();
+  const watchBox = filtered.elements.get('watchList');
+  assert.strictEqual(watchFetches, 2, 'the check did not ask once per saved place');
+  assert.match(watchBox.innerHTML, /Tornado Warning/);
+  assert.match(watchBox.innerHTML, /Frost Advisory/, 'an unfiltered watchlist hid a Minor alert');
+  assert.strictEqual(filtered.elements.get('watchFilterRow').hidden, false,
+    'the severity filter stayed hidden over a rendered watchlist');
+
+  filtered.elements.get('watchFilter').onchange({ target: { value: 'Severe' } });
+  assert.strictEqual(watchFetches, 2, 'changing the severity filter spent another check');
+  assert.match(watchBox.innerHTML, /Tornado Warning/);
+  assert.doesNotMatch(watchBox.innerHTML, /Frost Advisory/,
+    'a Minor alert survived a Severe-and-above filter');
+  assert.match(watchBox.innerHTML, /1 below Severe/,
+    'a place held back by the filter did not say what it was holding back');
+  assert.doesNotMatch(watchBox.innerHTML, /watch-clear/,
+    'a filtered place was rendered as having no active alerts');
+  assert.strictEqual(filtered.elements.get('watchAnnounce').textContent,
+    'Showing Severe and above: 1 of 2 saved places with a matching alert.',
+    'a filter change was never announced');
+
+  // A threshold, not a set: raising it can only ever hide less severe things.
+  filtered.elements.get('watchFilter').onchange({ target: { value: 'Extreme' } });
+  assert.doesNotMatch(watchBox.innerHTML, /Tornado Warning/);
+  assert.strictEqual((watchBox.innerHTML.match(/below Extreme/g) || []).length, 2,
+    'Extreme-only did not account for both filtered places');
+
+  // Anything unrecognised falls back to showing everything, never to hiding.
+  filtered.elements.get('watchFilter').onchange({ target: { value: 'nonsense' } });
+  assert.match(watchBox.innerHTML, /Tornado Warning/);
+  assert.match(watchBox.innerHTML, /Frost Advisory/,
+    'an unparseable filter value hid alerts instead of showing every severity');
+
+  /* Each saved place prints in its own zone when one is known. The zone is
+     recorded by location.js from that place's own /points response; the
+     watchlist never fetches one, so a place without it says so rather than
+     implying the active location's clock is local to it. */
+  const detailButtons = watchBox.querySelectorAll('.watch-details');
+  assert.strictEqual(detailButtons.length, 2, 'the watchlist rows carry no details buttons');
+  detailButtons[0].onclick();
+  const zoned = filtered.elements.get('watchDetailBody').innerHTML;
+  assert.match(zoned, /\[America\/Chicago\]/,
+    'a saved place with a known zone was stamped in the active location\'s zone');
+  assert.match(zoned, /Times in America\/Chicago\./,
+    'the details dialog never named the zone it was printing in');
+
+  detailButtons[1].onclick();
+  const unzoned = filtered.elements.get('watchDetailBody').innerHTML;
+  assert.doesNotMatch(unzoned, /\[America\//,
+    'a place with no known zone was stamped in some other place\'s zone');
+  assert.match(unzoned, /own zone is not known yet/,
+    'a place with no known zone did not say whose clock it was using');
 
   // C04: a late superseded response cannot replace the winning location cache.
   const a = deferred();

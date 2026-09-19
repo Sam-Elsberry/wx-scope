@@ -40,6 +40,7 @@ function boot(options = {}) {
   const pendingFetch = deferred();
   const controllers = [];
   const NativeAbortController = AbortController;
+  let zone = options.timeZone || null;
   class TrackedAbortController extends NativeAbortController {
     constructor() { super(); controllers.push(this); }
   }
@@ -52,6 +53,9 @@ function boot(options = {}) {
     on(name, fn) { (handlers[name] || (handlers[name] = [])).push(fn); },
     emit(name, value) { (handlers[name] || []).forEach(fn => fn(value)); },
     hasLocation() { return Number.isFinite(WX.state.lat); },
+    // Mirrors core.js: the zone is announced, never polled for.
+    getTimeZone() { return zone; },
+    setTimeZone(value) { zone = value || null; WX.emit('timezone', zone); },
     escapeHtml(value) { return String(value); },
     registerApiPath(url, key) { apiPaths.push({ url, key }); },
     quietFetch(url, opts) { fetches.push({ url, opts }); return pendingFetch.promise; }
@@ -293,6 +297,42 @@ async function flush(count = 8) {
   assert.strictEqual(savedList[0].name, 'Home', 'saved-place names were not normalized');
   assert.ok(savedList.every(place => typeof place.lat === 'number' && place.lat >= 30),
     'malformed saved coordinates were coerced into valid points');
+
+  /* #24: a saved place records the IANA zone of the place itself, so the
+     watchlist can print its times in its own clock. The zone is learned for
+     free from the /points response read while standing there — a watchlist
+     that bought a request per place to pretty-print a timestamp would be the
+     silent spending this app exists to refuse. */
+  const zones = boot({
+    storage: {
+      savedPlaces: [
+        { lat: 35.47, lon: -97.52, name: 'Home' },
+        { lat: 40.71, lon: -74.01, name: 'Folks' },
+        { lat: 30, lon: -90, name: 'Bad zone', zone: 'Mars/Olympus' }
+      ]
+    }
+  });
+  assert.ok(!('zone' in zones.WX.location.savedPlaces()[2]),
+    'an unusable persisted zone was kept on a saved place');
+
+  zones.WX.state.lat = 35.472;
+  zones.WX.state.lon = -97.523;
+  zones.WX.setTimeZone('America/Chicago');
+  const stamped = zones.WX.location.savedPlaces();
+  assert.strictEqual(stamped[0].zone, 'America/Chicago',
+    'the place being stood in never learned its own zone');
+  assert.ok(!stamped[1].zone,
+    'a saved place elsewhere was stamped with the active location\'s zone');
+
+  // Moving on must not rewrite the zone of a place left behind.
+  zones.WX.state.lat = 40.71;
+  zones.WX.state.lon = -74.01;
+  zones.WX.setTimeZone('America/New_York');
+  const moved = zones.WX.location.savedPlaces();
+  assert.strictEqual(moved[0].zone, 'America/Chicago',
+    'a saved place was restamped with a zone it does not sit in');
+  assert.strictEqual(moved[1].zone, 'America/New_York',
+    'the newly current saved place did not learn its zone');
 
   // A malformed HTTP 200 is a geocoder failure, never a cacheable no-match.
   for (const payload of [
