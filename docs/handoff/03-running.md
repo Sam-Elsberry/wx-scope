@@ -13,6 +13,11 @@ whole-second mtime cannot be validated as unchanged. Without revalidation you
 will spend hours debugging code that is not running. This has happened.
 Repeatedly.
 
+`serve.py` needs **Python 3.7 or newer**, and `run.cmd` checks both of its
+interpreter branches against that floor. Keep it that way: 3.9-only niceties
+like `str.removeprefix` cost an old laptop its reloads and say nothing about
+why (§7, K09).
+
 **Trap 1 — the service worker serves a stale shell.** It is cache-first by
 design. While developing, either bump `SHELL_BUILD` in `sw.js`, or:
 
