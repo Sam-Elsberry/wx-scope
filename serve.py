@@ -77,7 +77,13 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         for candidate in header.split(","):
             candidate = candidate.strip()
-            if candidate == "*" or candidate.removeprefix("W/") == current:
+            # Sliced rather than str.removeprefix, which is 3.9+. This server
+            # otherwise runs on 3.7, and there the missing method raised only on
+            # the first revalidating request: the launch worked and the reload
+            # half-loaded with no message.
+            if candidate.startswith("W/"):
+                candidate = candidate[2:]
+            if candidate == "*" or candidate == current:
                 return True
         return False
 

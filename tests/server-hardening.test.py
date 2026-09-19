@@ -184,6 +184,28 @@ def main():
             assert unchanged.status == 304
             print("PASS content ETags reject same-timestamp stale validation")
 
+            # K09: a browser revalidating a cached file sends the validator
+            # back weak-prefixed, and every reload takes this path. The prefix
+            # is stripped with a slice because str.removeprefix is 3.9+, so
+            # cover the weak, list and wildcard spellings against a regression.
+            for spelling in (
+                "W/" + changed_etag,
+                '"sha256-nomatch", W/' + changed_etag,
+                "*",
+            ):
+                conn.request("GET", "/sw.js", headers={"If-None-Match": spelling})
+                weak = conn.getresponse()
+                weak.read()
+                assert weak.status == 304, (spelling, weak.status)
+
+            conn.request("GET", "/sw.js", headers={
+                "If-None-Match": 'W/"sha256-nomatch"',
+            })
+            stale_weak = conn.getresponse()
+            assert stale_weak.read() == b"other-build"
+            assert stale_weak.status == 200
+            print("PASS weak, list and wildcard If-None-Match validators are honoured")
+
             index = temp_root / "index.html"
             index.write_bytes(b"first-index")
             os.utime(index, (fixed, fixed))

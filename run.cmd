@@ -7,19 +7,25 @@ setlocal
 set PORT=8777
 cd /d "%~dp0"
 
+rem serve.py needs 3.7 or newer, so both branches check the minor version too.
+rem A bare "is it Python 3" test used to accept 3.6/3.7/3.8; the launch then
+rem worked and the first reload half-loaded with no message. The checks are
+rem written without an if-block so the parentheses stay inside quotes.
 set "PY_CMD="
 set "PY_CHECK_LOG=%TEMP%\wx-scope-python-check-%RANDOM%.txt"
-python -c "import sys; raise SystemExit(0 if sys.version_info.major == 3 else 1)" >nul 2>"%PY_CHECK_LOG%"
+python -c "import sys; raise SystemExit(0 if sys.version_info.major == 3 and sys.version_info.minor >= 7 else 1)" >nul 2>"%PY_CHECK_LOG%"
 if not errorlevel 1 set "PY_CMD=python"
-if not defined PY_CMD (
-  py -3 -c "import sys" >nul 2>>"%PY_CHECK_LOG%"
-  if not errorlevel 1 set "PY_CMD=py -3"
-)
+if defined PY_CMD goto :have_python
+py -3 -c "import sys; raise SystemExit(0 if sys.version_info.major == 3 and sys.version_info.minor >= 7 else 1)" >nul 2>>"%PY_CHECK_LOG%"
+if not errorlevel 1 set "PY_CMD=py -3"
+:have_python
 
 if not defined PY_CMD (
   echo.
-  echo   No usable Python 3 interpreter was found.
+  echo   No usable Python 3.7 or newer interpreter was found.
   echo   Tried both "python" and the Windows launcher "py -3".
+  echo   An older Python 3 does not count: serve.py needs 3.7 or newer, and an
+  echo   interpreter below that is rejected here rather than failing on reload.
   echo.
   echo   Interpreter errors:
   type "%PY_CHECK_LOG%"
@@ -28,7 +34,8 @@ if not defined PY_CMD (
   echo   for weather. App install and the offline copy need a server, and some
   echo   browsers also block the street basemap when the page is opened as a file.
   echo.
-  echo   To use a server instead, install Python from https://python.org
+  echo   To use a server instead, install Python 3.7 or newer from
+  echo   https://python.org
   echo   and run this file again.
   echo.
   pause

@@ -22,6 +22,9 @@ actual interpreter error if neither can start the server.
 python serve.py 8777
 ```
 
+`serve.py` needs **Python 3.7 or newer**; `run.cmd` checks for that and says so
+rather than starting an interpreter that would fail on your first reload.
+
 Use `serve.py`, **not** `python -m http.server` — see
 [Working on it](#working-on-it) for the one header that makes the difference and
 the afternoon it costs you. A `.claude/launch.json` in the parent folder is set
