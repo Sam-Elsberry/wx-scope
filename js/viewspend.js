@@ -200,6 +200,7 @@
     if (zoom) zoom.hidden = true;
     const cheaper = $('viewSpendCheaperBtn');
     if (cheaper) cheaper.hidden = true;
+    if (gate && gate.classList) gate.classList.remove('stacked-actions');
     pendingOffer = null;
     const announce = $('viewSpendAnnounce');
     if (announce) announce.textContent = '';
@@ -221,6 +222,7 @@
     // previous draw would sit under a refusal that no longer offers anything.
     const cheaper = $('viewSpendCheaperBtn');
     if (cheaper) cheaper.hidden = true;
+    if (gate && gate.classList) gate.classList.remove('stacked-actions');
     pendingOffer = null;
     const announce = $('viewSpendAnnounce');
     if (announce) announce.textContent = title + '. ' + detail;
@@ -301,6 +303,9 @@
         cheaper.title = 'Up to ' + WX.fmtBytes(offer.ceiling) + ' for ' + layerWord(quote.parts);
       }
     }
+    // Three buttons no longer fit beside the explanation; see the CSS note.
+    const gate = $('viewSpendGate');
+    if (gate && gate.classList) gate.classList.toggle('stacked-actions', !!offer);
   }
 
   /* ---------- preference ---------- */
