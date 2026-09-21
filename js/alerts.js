@@ -879,6 +879,7 @@
      WX.state, the alert list, the cache or the map. */
   let watchBusy = false;
   let watchRows = [];
+  let watchCheckedAt = 0;
   let watchFocus = null;
   function closeWatchDetails() {
     if (!$('watchDetailDialog') || !$('watchDetailDialog').open) return false;
@@ -887,21 +888,49 @@
     if (target.focus) target.focus();
     return true;
   }
+  /* The filter is a threshold, never an arbitrary set of severities, so no
+     setting of it can hide something worse than what it shows. "Extreme only"
+     is the one narrowing choice, and it says so in those words. Whatever it
+     hides is counted on the row, because a filtered place must never read
+     like a clear one. It is deliberately not persisted: a filter surviving a
+     reload is how you end up believing nothing is happening. */
+  const WATCH_FILTERS = ['all', 'Moderate', 'Severe', 'Extreme'];
+  let watchFilter = 'all';
+  function watchPasses(f) {
+    if (watchFilter === 'all') return true;
+    return (SEV_RANK[sevOf(f)] ?? 4) <= SEV_RANK[watchFilter];
+  }
+  function filterLabel() {
+    return watchFilter === 'Extreme' ? 'Extreme only' : watchFilter + ' and above';
+  }
+  // A place's own zone is known only when its /points response has been read
+  // (location.js records it on the saved place). Absent one, times follow the
+  // active location, and every stamp names its zone either way.
+  function zoneOf(row) { return (row && row.place && row.place.zone) || null; }
+
   function openWatchDetails(index) {
     const row = watchRows[index];
     if (!row || row.error || !$('watchDetailDialog')) return;
     watchFocus = document.activeElement;
-    const list = row.list.filter(f => !isExpired(f, clockNow(row.clock)));
+    const zone = zoneOf(row);
+    const live = row.list.filter(f => !isExpired(f, clockNow(row.clock)));
+    const list = live.filter(watchPasses);
+    const hidden = live.length - list.length;
     $('watchDetailTitle').textContent = row.place.name + ' · NWS alerts';
-    $('watchDetailBody').innerHTML = '<p class="note">Checked ' + WX.escapeHtml(WX.stampOf(new Date(row.checkedAt))) +
-      '. Not monitored automatically. ' + (row.clock.source === 'client' ? 'Expiry uses an unverified device clock.' : 'Expiry uses the response clock.') + '</p>' +
+    $('watchDetailBody').innerHTML = '<p class="note">Checked ' + WX.escapeHtml(WX.stampOf(new Date(row.checkedAt), zone)) +
+      '. Not monitored automatically. ' + (row.clock.source === 'client' ? 'Expiry uses an unverified device clock.' : 'Expiry uses the response clock.') +
+      (zone ? ' Times in ' + WX.escapeHtml(zone) + '.'
+            : ' Times follow the active location: this place\'s own zone is not known yet.') +
+      (hidden ? ' ' + hidden + ' alert' + (hidden === 1 ? '' : 's') + ' below ' + WX.escapeHtml(watchFilter) + ' hidden by the severity filter.' : '') + '</p>' +
       (list.length ? list.map(f => '<article class="watch-alert ' + sevOf(f) + '"><h3>' + WX.escapeHtml(text(f.properties.event)) +
         '<span class="watch-sev"> &middot; ' + WX.escapeHtml(sevOf(f)) + '</span>' +
         // Same rule as the main list: no stated end is "n/a", never the epoch.
         '</h3><p>' + WX.escapeHtml(text(f.properties.areaDesc)) + '</p><p>Until ' +
-        (expiryOf(f) ? WX.escapeHtml(WX.stampOf(new Date(expiryOf(f)))) : 'n/a') + '</p><p class="preserve-lines">' +
+        (expiryOf(f) ? WX.escapeHtml(WX.stampOf(new Date(expiryOf(f)), zone)) : 'n/a') + '</p><p class="preserve-lines">' +
         WX.escapeHtml(text(f.properties.description)) + '</p><p class="preserve-lines">' +
-        WX.escapeHtml(text(f.properties.instruction)) + '</p></article>').join('') : '<p>No active NWS alerts in this checked result.</p>');
+        WX.escapeHtml(text(f.properties.instruction)) + '</p></article>').join('')
+        : '<p>' + (hidden ? 'Nothing at or above ' + WX.escapeHtml(watchFilter) + ' in this checked result.'
+                          : 'No active NWS alerts in this checked result.') + '</p>');
     $('watchViewBtn').onclick = () => {
       WX.location.set(row.place.lat,row.place.lon,'saved',{name:row.place.name});
       closeWatchDetails();
@@ -939,6 +968,61 @@
     if (el) el.textContent = message || '';
   }
 
+  /* Rendering the rows is separate from checking them: changing the severity
+     filter repaints what is already in hand and must never re-run a paid
+     request. `watchRows` holds every alert the check returned, and filtering
+     happens only on the way to the screen. */
+  function shownList(row) {
+    return (row && !row.error && row.list ? row.list : []).filter(watchPasses);
+  }
+
+  function renderWatchRows() {
+    const box = $('watchList');
+    if (!box) return;
+    if ($('watchFilterRow')) $('watchFilterRow').hidden = !watchRows.length;
+    if (!watchRows.length) return;
+    box.hidden = false;
+    box.innerHTML = watchRows.map((r, index) => {
+      const shown = shownList(r);
+      const top = shown[0];
+      const sev = top ? sevOf(top) : null;
+      const buried = (r.error || !r.list ? 0 : r.list.length) - shown.length;
+      const what = r.error
+        ? '<span class="watch-err">Could not check</span><details><summary>Details</summary>' + WX.escapeHtml(r.error) + '</details>'
+        : top
+          // Colour alone is not a severity: name it, as the main list does.
+          ? '<span class="watch-hit ' + sev + '">' + WX.escapeHtml(text(top.properties && top.properties.event) || 'Weather alert') +
+            '<span class="watch-sev"> &middot; ' + WX.escapeHtml(sev) + '</span>' +
+            (shown.length > 1 ? ' +' + (shown.length - 1) : '') + '</span>'
+          // A place held back by the filter is not a clear place. Saying "no
+          // active alerts" over a hidden Minor one would be a lie, so the row
+          // counts what it is not showing.
+          : buried
+            ? '<span class="watch-below">' + buried + ' below ' + WX.escapeHtml(watchFilter) + '</span>'
+            : '<span class="watch-clear">No active NWS alerts</span>';
+      return '<div class="watch-row"><span class="watch-name">' +
+        WX.escapeHtml(r.place.name) + '</span>' + what +
+        (!r.error ? '<button class="btn xs watch-details" data-watch="' + index + '" aria-label="Read cached alerts for ' + WX.escapeHtml(r.place.name) + '">Read details · free</button>' : '') +
+        '<button class="btn xs watch-view" data-watch="' + index + '" aria-label="View ' + WX.escapeHtml(r.place.name) + ' on the map">View this location</button></div>';
+    }).join('') + '<p class="note">Checked ' + WX.stampOf(new Date(watchCheckedAt)) +
+      '. Not monitored automatically — this is a one-off check.' +
+      (watchFilter === 'all' ? '' : ' Showing ' + filterLabel() + '; nothing above it can be hidden.') + '</p>';
+    box.querySelectorAll('.watch-details').forEach(button => { button.onclick = () => openWatchDetails(Number(button.dataset.watch)); });
+    box.querySelectorAll('.watch-view').forEach(button => { button.onclick = () => { const row = watchRows[Number(button.dataset.watch)]; if (row) WX.location.set(row.place.lat,row.place.lon,'saved',{name:row.place.name}); }; });
+  }
+
+  // Free by construction: no request, no cache read, only a repaint.
+  function setWatchFilter(value) {
+    watchFilter = WATCH_FILTERS.indexOf(value) >= 0 ? value : 'all';
+    if ($('watchFilter')) $('watchFilter').value = watchFilter;
+    renderWatchRows();
+    if (!watchRows.length) return;
+    const hit = watchRows.filter(r => shownList(r).length).length;
+    announceWatch((watchFilter === 'all' ? 'Every severity shown' : 'Showing ' + filterLabel()) +
+      ': ' + hit + ' of ' + watchRows.length + ' saved place' + (watchRows.length === 1 ? '' : 's') +
+      ' with a matching alert.');
+  }
+
   async function checkSaved() {
     const places = WX.location.savedPlaces();
     if (!places.length || watchBusy) return;
@@ -973,31 +1057,15 @@
     }
 
     watchRows = rows;
-    box.innerHTML = rows.map((r, index) => {
-      const top = r.list && r.list[0];
-      const sev = top ? sevOf(top) : null;
-      const what = r.error
-        ? '<span class="watch-err">Could not check</span><details><summary>Details</summary>' + WX.escapeHtml(r.error) + '</details>'
-        : top
-          // Colour alone is not a severity: name it, as the main list does.
-          ? '<span class="watch-hit ' + sev + '">' + WX.escapeHtml(text(top.properties && top.properties.event) || 'Weather alert') +
-            '<span class="watch-sev"> &middot; ' + WX.escapeHtml(sev) + '</span>' +
-            (r.list.length > 1 ? ' +' + (r.list.length - 1) : '') + '</span>'
-          : '<span class="watch-clear">No active NWS alerts</span>';
-      return '<div class="watch-row"><span class="watch-name">' +
-        WX.escapeHtml(r.place.name) + '</span>' + what +
-        (!r.error ? '<button class="btn xs watch-details" data-watch="' + index + '" aria-label="Read cached alerts for ' + WX.escapeHtml(r.place.name) + '">Read details · free</button>' : '') +
-        '<button class="btn xs watch-view" data-watch="' + index + '" aria-label="View ' + WX.escapeHtml(r.place.name) + ' on the map">View this location</button></div>';
-    }).join('') + '<p class="note">Checked ' + WX.stampOf(new Date()) +
-      '. Not monitored automatically — this is a one-off check.</p>';
-    box.querySelectorAll('.watch-details').forEach(button => { button.onclick = () => openWatchDetails(Number(button.dataset.watch)); });
-    box.querySelectorAll('.watch-view').forEach(button => { button.onclick = () => { const row = watchRows[Number(button.dataset.watch)]; if (row) WX.location.set(row.place.lat,row.place.lon,'saved',{name:row.place.name}); }; });
+    watchCheckedAt = Date.now();
+    renderWatchRows();
 
-    const hit = rows.filter(r => r.list && r.list.length).length;
+    const hit = rows.filter(r => shownList(r).length).length;
     const failed = rows.filter(r => r.error).length;
     announceWatch('Checked ' + rows.length + ' saved place' + (rows.length === 1 ? '' : 's') + ': ' +
       hit + ' with alerts, ' + (rows.length - hit - failed) + ' with no active NWS alerts' +
-      (failed ? ', ' + failed + ' could not be checked' : '') + '.');
+      (failed ? ', ' + failed + ' could not be checked' : '') + '.' +
+      (watchFilter === 'all' ? '' : ' Showing ' + filterLabel() + '.'));
 
     watchBusy = false;
     renderWatchCost();
@@ -1053,6 +1121,7 @@
       $('autoInterval').onchange = syncPoller;
       $('adaptToggle').onchange = syncPoller;
       $('watchBtn').onclick = checkSaved;
+      if ($('watchFilter')) $('watchFilter').onchange = e => setWatchFilter(e.target.value);
       WX.on('saved:changed', renderWatchCost);
       renderWatchCost();
 

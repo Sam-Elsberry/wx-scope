@@ -170,7 +170,10 @@ work, and any restyle should keep them. The full reasoning is at the top of
   Saved-place alerts are a one-off check: each row says *No active NWS alerts*,
   names the alert, or says *Could not check*, with **Read details · free** (the
   already-downloaded result, without moving the map) and a separate **View this
-  location**.
+  location**. **Show** filters the results by severity — a threshold, so it can
+  never hide anything worse than what it shows, and a place it holds back is
+  counted (*1 below Severe*) rather than drawn as clear. Changing it repaints
+  what has already been downloaded and never re-checks.
 - **Forecast and hourly** — the first Show is priced; Hide/Show afterwards is
   free, and Refresh is a separate priced action. Every period carries its date
   and the forecast's issue/retrieval provenance, expired periods are marked, and
@@ -570,6 +573,13 @@ are not. The watchlist checks your saved places in one go — priced up front at
 your alert list, your cache or your map. It is read-only by construction and
 one-off by design: nothing is tracked in the background.
 
+Each place prints in its own time zone once that zone is known. It is learned
+for free — `api.weather.gov`'s `/points` response carries it, and it is recorded
+on the saved place while you are standing there — never bought: a watchlist that
+spent a request per place to pretty-print a timestamp would be exactly the silent
+spending this app refuses. Until a place has one, its times follow the active
+location and the details dialog says so. Every stamp names its zone either way.
+
 ## Keeping the data down
 
 This is the constraint the whole app is built around, so it shows up in ten
@@ -801,11 +811,9 @@ service that owns a push subscription, not a rewrite of this.
 - **A second opinion on the composite.** RainViewer is a single point of failure
   for the only product with history. A fallback mosaic would need the same
   timestamp-and-staleness treatment before it went anywhere near the map.
-- **Warned-area filtering in the watchlist.** It currently reports every active
-  alert per place; "only tell me about Severe and above" is a one-line filter and
-  a real preference.
-- **Per-place time zones in the watchlist.** The main view is zone-correct now,
-  but watchlist results still print in the active location's zone.
+- **Warned-area filtering in the watchlist.** Severity filtering is in; filtering
+  by *which part* of a place is warned is not. A row still reports an alert that
+  covers one corner of the county the same as one overhead.
 
 - **A light theme.** The palette is now tokenised in one `:root` block, so this
   is a second set of values rather than a rewrite — but every contrast figure

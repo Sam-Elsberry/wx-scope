@@ -125,6 +125,15 @@
         </div>
         <button class="btn xs grow" id="watchBtn" aria-controls="watchList">Check saved places</button>
         <button class="btn xs grow" id="watchAddBtn" aria-controls="panelLocation">Add a saved place</button>
+        <label class="check" id="watchFilterRow" hidden>
+          <span>Show</span>
+          <select id="watchFilter" class="wx-select xs" aria-label="minimum alert severity shown for saved places" aria-controls="watchList">
+            <option value="all" selected>every severity</option>
+            <option value="Moderate">Moderate and above</option>
+            <option value="Severe">Severe and above</option>
+            <option value="Extreme">Extreme only</option>
+          </select>
+        </label>
         <div class="watch" id="watchList" hidden></div>
         <p class="sr-only" id="watchAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
         <p class="note">A one-off look at your saved places without leaving this one.</p>

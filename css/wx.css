@@ -738,6 +738,9 @@ body.picking .leaflet-container{cursor:crosshair;}
 }
 .watch-clear{flex:none;color:var(--green);}
 .watch-err{flex:none;color:var(--text-3);}
+/* Held back by the severity filter, not clear: neutral, never the green
+   that means "nothing active here". */
+.watch-below{flex:none;color:var(--text-2);}
 .watch-hit{flex:none;font-weight:600;color:var(--yellow);
   white-space:nowrap;max-width:52%;overflow:hidden;text-overflow:ellipsis;}
 .watch-hit.Extreme{color:var(--red);}
@@ -1125,7 +1128,7 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .dialog .row{flex-wrap:wrap;gap:8px;}
 .watch-row{flex-wrap:wrap;align-items:flex-start;gap:6px;}
 .watch-name{flex:1 1 100%;}
-.watch-clear,.watch-hit,.watch-err{white-space:normal;}
+.watch-clear,.watch-hit,.watch-err,.watch-below{white-space:normal;}
 .watch-alert{border-left:3px solid var(--blue);padding:5px 10px;margin:15px 0;}
 /* Mirrors .alert.* above: the dialog had no severity rules at all, so a Tornado
    Warning and a Small Craft Advisory were drawn identically. */

@@ -6,7 +6,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 
 | Key | Holds |
 | --- | --- |
-| `location`, `savedPlaces` | The current place and the saved list. |
+| `location`, `savedPlaces` | The current place and the saved list. A saved place is `{lat, lon, name}` plus an optional `zone`: the IANA zone of the place itself, recorded from that place's own `/points` response while it is the active location. A zone `Intl` cannot use is dropped on read, and absence is normal — the watchlist then prints in the active location's zone and says so. |
 | `alertCache`, `seenAlertIds` | Versioned 6-hour offline alert cache with exact fixed-four query point and bounded clock provenance; ids already announced. |
 | `seenAlertLocation` | The coordinates `seenAlertIds` belongs to; a different place gets a fresh silent baseline. |
 | `alertPoll` | `{on, mins, adapt}` for the alert poller. `on`/`adapt` must be literal booleans (§5.7a). |
