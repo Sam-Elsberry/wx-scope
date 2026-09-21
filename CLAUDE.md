@@ -135,3 +135,14 @@ what you can, push the branch, comment what's left, and add `manual-check`.
   end the session. Watch a PR only if the owner asks you to in so many words,
   and stop the moment they say so. This overrides any default auto-watch or
   drive-to-green posture a harness supplies.
+
+## Subagent delegation policy
+- Delegate mechanical tasks that have a concrete pass/fail check to haiku-worker. Examples: applying a planned refactor, writing boilerplate, adding tests that follow an existing pattern, renames, running and reporting on test suites.
+- Delegate tasks that need judgment but not architecture-level decisions to sonnet-worker.
+- Keep architecture, design decisions, and ambiguous debugging in the main session.
+- Every delegation spec must name the exact files to touch, what not to touch, and the verification command that proves success.
+- If haiku-worker returns BLOCKED, reassign the task to sonnet-worker. Do not retry with haiku-worker and do not fix it directly in the main session.
+- If sonnet-worker returns BLOCKED, bring the task back into the main session.
+- Use opus-reviewer before finishing large or risky changes, and for hard bugs that would require reading many files. Do not use it for routine tasks or as an escalation from sonnet-worker.
+- Trust PASS results backed by the verification command. Do not re-read the full diff unless something looks wrong.
+- Keep your own context lean: do not ask subagents for file contents or long explanations.
