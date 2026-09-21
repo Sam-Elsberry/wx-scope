@@ -333,6 +333,7 @@
         <span id="viewSpendGateDetail"></span>
         <span class="map-surface-actions">
           <button class="btn xs" id="viewSpendLoadBtn" aria-controls="map" hidden>Load this view</button>
+          <button class="btn xs" id="viewSpendCheaperBtn" aria-controls="map" hidden>Load smaller radar tiles</button>
           <button class="btn xs" id="viewSpendZoomInBtn" aria-controls="map" hidden>Zoom in · less data</button>
         </span>
       </div>
@@ -433,6 +434,12 @@
                 <span>Refresh faster during severe weather</span>
               </label>
               <p class="note" id="radarPollNote" role="status"></p>
+
+              <label class="check">
+                <input type="checkbox" id="radarSaverToggle">
+                <span>Data saver: smaller composite tiles</span>
+              </label>
+              <p class="note" id="radarSaverNote" role="status" aria-live="polite" aria-atomic="true"></p>
 
               <div class="row">
                 <label class="row-k wide" for="opacityRange">opacity</label>

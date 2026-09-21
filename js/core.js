@@ -212,7 +212,18 @@ window.WX = window.WX || {};
      size to ordinary browser JavaScript. */
   const SOURCES = [
     { key: 'shell', label: 'shell' },
-    { key: 'rainviewer', label: 'RainViewer', match: /rainviewer/, tile: 45 * 1024, measurable: true },
+    // `variants` splits the *learned* weight by tile size without splitting the
+    // spend breakdown, which still says "RainViewer" for both. The composite is
+    // requested at 512px normally and 256px under the radar's data saver (#17),
+    // and the two differ by about 3x — one shared record would quote a saver
+    // view at the sharp view's weight, which is the whole point of the setting.
+    // Sampled 2026-09-21 across 60 CONUS positions at z5-z7, both sizes each:
+    // on tiles heavy enough to matter (over 10 KB at 512px) the 512:256 ratio
+    // ran 2.69-3.07, so 16 KB is the 45 KB average scaled by the middle of that
+    // range. It is an average, like every figure in this table.
+    { key: 'rainviewer', label: 'RainViewer', match: /rainviewer/, tile: 45 * 1024, measurable: true,
+      variants: [{ id: '256', label: 'RainViewer 256px', tile: 16 * 1024,
+                   match: /\/256\/\d+\/\d+\/\d+\/\d+\/\d+_\d+\.png(?:\?|$)/ }] },
     // NASA GIBS serves GOES ABI imagery as ordinary PNG tiles and sends a
     // Content-Length, which is CORS-safelisted — so unlike IEM and the vector
     // basemap, its real weight can be sampled. Sampled 2026-08-23 over CONUS:
@@ -276,6 +287,39 @@ window.WX = window.WX || {};
     const path = pathOf(url);
     if (!path) return null;
     return apiPaths.find(a => path === a.prefix || path.startsWith(a.prefix + '/')) || null;
+  }
+
+  /* ---------- measurement buckets ----------
+     A learned average belongs to the tile *size*, not only to the host, so the
+     records in `tileBytesV2` are keyed by source or by `source@variant`. Only
+     the RainViewer composite has variants today. `sourceFor()` is deliberately
+     untouched: attribution in the DATA panel is per host, and splitting it
+     would invent a second provider the user never chose. */
+  function variantFor(src, url) {
+    if (!src || !src.variants) return null;
+    return src.variants.find(v => v.match.test(url)) || null;
+  }
+
+  function measureKeyFor(url) {
+    const src = sourceFor(url);
+    const variant = variantFor(src, url);
+    return variant ? src.key + '@' + variant.id : src.key;
+  }
+
+  // The reverse lookup: a stored or requested bucket key back to the weight and
+  // label it describes, or null if nothing in SOURCES defines it. A record
+  // whose key resolves to null is a record for a bucket this build does not
+  // have, which is exactly what sanitizeMeasured() must discard.
+  function bucketFor(key) {
+    if (typeof key !== 'string' || !key) return null;
+    const at = key.indexOf('@');
+    const base = SOURCES.find(s => s.key === (at < 0 ? key : key.slice(0, at)));
+    if (!base) return null;
+    if (at < 0) return base;
+    const variant = (base.variants || []).find(v => v.id === key.slice(at + 1));
+    return variant
+      ? { key: key, label: variant.label, tile: variant.tile, measurable: base.measurable }
+      : null;
   }
 
   function sourceFor(url) {
@@ -848,7 +892,8 @@ window.WX = window.WX || {};
     if (!changed) {
       Object.keys(raw).forEach(key => {
         const rec = raw[key];
-        const known = SOURCES.some(source => source.key === key && source.measurable);
+        const bucket = bucketFor(key);
+        const known = !!(bucket && bucket.measurable);
         const n = rec && Number(rec.n);
         const sum = rec && Number(rec.sum);
         const avg = rec && Number(rec.avg);
@@ -878,7 +923,7 @@ window.WX = window.WX || {};
     if (src.key === 'openfreemap' && /\/planet(?:\?|$)/.test(url) && !/\.pbf(?:\?|$)/.test(url)) {
       return 24 * 1024; // TileJSON metadata, not a vector tile.
     }
-    const m = measured[src.key];
+    const m = measured[measureKeyFor(url)];
     const measuredBytes = m && m.n && Number.isFinite(m.avg) && m.avg > 0
       ? Math.round(m.avg) : 0;
     if (src.key === 'openfreemap') {
@@ -889,7 +934,10 @@ window.WX = window.WX || {};
       if (sampled) return measuredBytes ? Math.max(sampled, measuredBytes) : sampled;
     }
     if (measuredBytes) return measuredBytes;
-    return src.tile || OTHER.tile;
+    // A variant's own weight, where one applies: a 256px composite tile is not
+    // a 512px one whose average nobody has measured yet.
+    const variant = variantFor(src, url);
+    return (variant && variant.tile) || src.tile || OTHER.tile;
   }
 
   /* ---------- tile occurrence identity ----------
@@ -1088,8 +1136,8 @@ window.WX = window.WX || {};
   WX.tileMeanBytes = function (sourceKey) {
     const real = WX.measuredTileBytes(sourceKey);
     if (real) return real;
-    const src = SOURCES.find(s => s.key === sourceKey);
-    return src && Number.isFinite(src.tile) ? src.tile : OTHER.tile;
+    const bucket = bucketFor(sourceKey);
+    return bucket && Number.isFinite(bucket.tile) ? bucket.tile : OTHER.tile;
   };
 
   /* The probe is a second request for a tile the browser already fetched as an
@@ -1119,12 +1167,14 @@ window.WX = window.WX || {};
     const seq = measureSeq;
     const src = sourceFor(url);
     if (!src.measurable) return;
-    const rec = measured[src.key] || (measured[src.key] = { n: 0, sum: 0, avg: 0 });
-    const pending = measurePending[src.key] || 0;
+    // Each tile size learns its own average, and its own sample budget with it.
+    const bucketKey = measureKeyFor(url);
+    const rec = measured[bucketKey] || (measured[bucketKey] = { n: 0, sum: 0, avg: 0 });
+    const pending = measurePending[bucketKey] || 0;
     if (rec.n + pending >= MEASURE_SAMPLES) return;
     // Claim separately from the successful sample count: twenty resource
     // entries can land together, and a late failure must not change the mean.
-    measurePending[src.key] = pending + 1;
+    measurePending[bucketKey] = pending + 1;
     const occurrenceId = WX.beginTileOccurrence(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -1145,13 +1195,13 @@ window.WX = window.WX || {};
         rec.avg = rec.sum / rec.n;
         WX.store.set(TILE_BYTES_KEY, measured);
         renderMeter();
-        WX.emit('tiles:measured', { source: src.key, bytes: Math.round(rec.avg) });
+        WX.emit('tiles:measured', { source: src.key, bucket: bucketKey, bytes: Math.round(rec.avg) });
       }
     } catch (e) { /* failed probes do not consume a sample */ }
     finally {
       clearTimeout(timer);
       if (!res) discardTileOccurrence(occurrenceId);
-      measurePending[src.key] = Math.max(0, (measurePending[src.key] || 1) - 1);
+      measurePending[bucketKey] = Math.max(0, (measurePending[bucketKey] || 1) - 1);
     }
   }
 
@@ -1317,8 +1367,15 @@ window.WX = window.WX || {};
     },
     get measuring() { return measuring; },
     measuredSummary() {
-      const rows = SOURCES.filter(s => s.measurable && measured[s.key] && measured[s.key].n)
-        .map(s => s.label + ' ' + WX.fmtBytes(measured[s.key].avg) + '/tile');
+      // Enumerated from SOURCES rather than from the stored object, so the order
+      // is the table's and a variant sits next to the source it belongs to.
+      const keys = [];
+      SOURCES.filter(s => s.measurable).forEach(s => {
+        keys.push(s.key);
+        (s.variants || []).forEach(v => keys.push(s.key + '@' + v.id));
+      });
+      const rows = keys.filter(key => measured[key] && measured[key].n)
+        .map(key => bucketFor(key).label + ' ' + WX.fmtBytes(measured[key].avg) + '/tile');
       return rows.join(' · ');
     },
     clearHistory() {
@@ -2035,6 +2092,7 @@ window.WX = window.WX || {};
   WX.test.capTransition = capTransition;
   WX.test.accountingCharge = accountingCharge;
   WX.test.tileBytesFor = tileBytesFor;
+  WX.test.tileMeasureKeyFor = measureKeyFor;
   WX.test.sanitizeMeasured = sanitizeMeasured;
   WX.test.sanitizeUsage = sanitizeUsage;
   WX.test.sourceKeyFor = url => sourceFor(url).key;

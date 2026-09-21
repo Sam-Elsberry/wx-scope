@@ -169,6 +169,15 @@ cached frames would mean 13 frames of traffic per pan. `map:viewchange` fires
 before the move and drops every cached layer but the visible one. Do not
 "optimise" this away.
 
+**Changing the composite tile size drops them all, including the visible one.**
+A frame layer is built against one size's URL template and Leaflet will not
+rewrite it, so a retained frame would keep buying 512px tiles on the next pan
+while the interface said data saver (#17) — and every quote beside it would
+describe the other size. `reloadForTileSize()` therefore tears every frame down,
+clears `frameEpoch` before anything can describe a layer that is gone, and buys
+the committed frame back at the new size. That reload is what the control quotes
+before it is touched.
+
 Do not use `map:viewchange` to render a destination-view price: it fires before
 Leaflet updates its zoom. `map:viewsettled` exists for repricing radar, GOES and
 the basemap after `moveend`/`zoomend`.
@@ -188,8 +197,21 @@ The loop window (`loopStart()` / `loopWindow()`) is derived from
   alone knows the adapter's camera offset and per-source-zoom weights.
 - `core.js` per-source tile weights → **average**, answering "what has this cost".
 
-They should not be reconciled. Both must account for the **512px** tiles the app
-requests, not 256px ones.
+They should not be reconciled. Both must account for the tile size actually
+requested. The composite is **512px** by default and **256px** under the radar's
+data saver (#17), and the two differ by roughly 3x, so every figure has to switch
+with the setting: `radar.js` picks the ceiling *and* the measurement bucket from
+`productSourceKey()`/`productAssumedBytes()`, and `core.js` keys a learned
+average by `source@variant` rather than by host. Quoting one size at the other's
+weight is the same failure in either direction — it either understates a stormy
+view or makes the saver look like it saves nothing.
+
+The 256px ceiling is `REFL_TILE_BYTES / 2.5`, not a separately guessed number.
+A ceiling has to stand on a worst case, and a quiet national radar picture
+cannot produce one; the *ratio* between the sizes is what a quiet day can
+establish. Sampled 2026-09-21 over 60 CONUS positions at z5-z7, at both sizes:
+on tiles heavy enough to matter (above 10 KB at 512px) the 512:256 ratio ran
+2.69-3.07. Dividing by 2.5 stays above the worst of those with margin.
 
 When the optional tile measurement is on, it produces an *average*. Feeding that
 straight into `renderCosts` would quietly turn the ceiling into an average and
@@ -414,6 +436,16 @@ The threshold is a spending preference and is parsed under §5.7a: one of the
 offered steps or `0` for "never ask", anything else discarded for the default.
 The quote compares the **average** against it, not the ceiling — a gate that
 fires on worst cases that rarely happen is a gate the user turns off.
+
+A gated view has a third answer where a layer can offer one. An entry may
+expose `cheaper()`, and radar's returns the same view at 256px (#17); the gate
+substitutes that entry's share of the quote and leaves every other layer's
+price alone, so the button names the real combined figure. It is **offered, not
+taken**: it changes a stored preference and gives up sharpness, which is the
+user's call, and an "offer" that is not actually cheaper is not shown. The
+layer applies its own option before `loadCheaper()` hands the view back, so
+what gets bought is what was quoted — radar rebuilds its frame at 256px and the
+held 512px layer is gone before the release reaches it.
 
 The cost is a cliff, not a slope, and the adapter has a non-obvious camera
 contract: leaflet-maplibre-gl renders its 512px world at **Leaflet zoom - 1**.

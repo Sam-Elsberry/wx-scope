@@ -66,6 +66,7 @@
   const layers = [];              // {key, label, quote(), targets()}
   let held = false;               // paid layers are currently suppressed
   let lastQuote = null;
+  let pendingOffer = null;        // the cheaper option currently on the gate
 
   /* ---------- Leaflet tile suppression (see the header note) ---------- */
 
@@ -128,17 +129,50 @@
   // much. `ceiling` is what the detail line shows — what it *could* cost.
   function quoteView() {
     const parts = [];
+    const items = [];
     let expected = 0, ceiling = 0, pending = 0;
     for (const entry of layers) {
       let q = null;
       try { q = entry.quote(); } catch (e) { q = null; }
       if (!q || !Number.isFinite(q.expected) || q.expected <= 0) continue;
+      const itemCeiling = Number.isFinite(q.ceiling) ? q.ceiling : q.expected;
       expected += q.expected;
-      ceiling += Number.isFinite(q.ceiling) ? q.ceiling : q.expected;
+      ceiling += itemCeiling;
       if (Number.isFinite(q.pending) && q.pending > 0) pending += q.pending;
       parts.push(entry.label || entry.key);
+      // Kept per entry as well as summed: substituting one layer's cheaper
+      // option (§5.7, #17) has to leave every other layer's price alone.
+      items.push({ entry: entry, expected: q.expected, ceiling: itemCeiling });
     }
-    return { expected: expected, ceiling: ceiling, pending: pending, parts: parts };
+    return { expected: expected, ceiling: ceiling, pending: pending, parts: parts, items: items };
+  }
+
+  /* A layer may offer a cheaper way to buy the same view — today only radar's
+     256px composite. The offer replaces that one layer's share of the quote;
+     everything else in the view still costs what it costs, so the button can
+     name the real combined figure rather than the saving in isolation. An
+     offer that is not actually cheaper is not shown at all. */
+  function cheaperQuote(quote) {
+    for (const item of quote.items) {
+      let offer = null;
+      try {
+        offer = typeof item.entry.cheaper === 'function' ? item.entry.cheaper() : null;
+      } catch (e) { offer = null; }
+      if (!offer || typeof offer.apply !== 'function') continue;
+      if (!Number.isFinite(offer.expected) || offer.expected <= 0) continue;
+      if (offer.expected >= item.expected) continue;
+      const offerCeiling = Number.isFinite(offer.ceiling) ? offer.ceiling : offer.expected;
+      return {
+        label: offer.label || 'Load a lighter version',
+        // The subject of the sentence the gate announces. The layer owns it:
+        // this module knows nothing about tiles sizes or bands.
+        note: offer.note || 'A lighter version of this view',
+        expected: quote.expected - item.expected + offer.expected,
+        ceiling: quote.ceiling - item.ceiling + offerCeiling,
+        apply: offer.apply
+      };
+    }
+    return null;
   }
 
   /* ---------- the on-map surface ---------- */
@@ -164,6 +198,10 @@
     if (load) load.hidden = true;
     const zoom = $('viewSpendZoomInBtn');
     if (zoom) zoom.hidden = true;
+    const cheaper = $('viewSpendCheaperBtn');
+    if (cheaper) cheaper.hidden = true;
+    if (gate && gate.classList) gate.classList.remove('stacked-actions');
+    pendingOffer = null;
     const announce = $('viewSpendAnnounce');
     if (announce) announce.textContent = '';
   }
@@ -179,6 +217,13 @@
     if (gate) gate.hidden = false;
     if (load) load.hidden = !offer;
     if (zoom) zoom.hidden = !offer;
+    // Every redraw of the gate starts without a cheaper option. settle() is
+    // re-entered on a cap crossing mid-gesture, and an offer left over from the
+    // previous draw would sit under a refusal that no longer offers anything.
+    const cheaper = $('viewSpendCheaperBtn');
+    if (cheaper) cheaper.hidden = true;
+    if (gate && gate.classList) gate.classList.remove('stacked-actions');
+    pendingOffer = null;
     const announce = $('viewSpendAnnounce');
     if (announce) announce.textContent = title + '. ' + detail;
   }
@@ -231,10 +276,18 @@
     const loop = quote.pending > 0
       ? ' The loop would cost about ' + WX.fmtBytes(quote.pending) + ' more the next time it plays.'
       : '';
+    // Priced before the gate is drawn, so the offer is part of what the live
+    // region announces rather than a button a screen reader meets unexplained.
+    const offer = cheaperQuote(quote);
+    const lighter = offer
+      ? ' ' + offer.note + ' would bring it to about ' + WX.fmtBytes(offer.expected) + '.'
+      : '';
     showGate('Wider view paused before spending',
       'Loading ' + layerWord(quote.parts) + ' here would use about ' +
       WX.fmtBytes(quote.expected) + ' (up to ' + WX.fmtBytes(quote.ceiling) +
-      ').' + loop + ' Nothing has been loaded for it yet.', true);
+      ').' + loop + lighter + ' Nothing has been loaded for it yet.', true);
+    // showGate() cleared the previous offer along with the rest of the gate.
+    pendingOffer = offer;
     notifyHold();
 
     const load = $('viewSpendLoadBtn');
@@ -242,6 +295,17 @@
       load.textContent = 'Load this view (~' + WX.fmtBytes(quote.expected) + ')';
       load.title = 'Up to ' + WX.fmtBytes(quote.ceiling) + ' for ' + layerWord(quote.parts);
     }
+    const cheaper = $('viewSpendCheaperBtn');
+    if (cheaper) {
+      cheaper.hidden = !offer;
+      if (offer) {
+        cheaper.textContent = offer.label + ' (~' + WX.fmtBytes(offer.expected) + ')';
+        cheaper.title = 'Up to ' + WX.fmtBytes(offer.ceiling) + ' for ' + layerWord(quote.parts);
+      }
+    }
+    // Three buttons no longer fit beside the explanation; see the CSS note.
+    const gate = $('viewSpendGate');
+    if (gate && gate.classList) gate.classList.toggle('stacked-actions', !!offer);
   }
 
   /* ---------- preference ---------- */
@@ -290,6 +354,18 @@
     // is the only thing that authorizes a view above the threshold.
     loadHere() { releaseAll(); },
 
+    /* The same authorization at the cheaper price. The layer applies its own
+       option first — radar rebuilds its frame at 256px, discarding the held
+       512px one — so the view handed back below buys the tiles that were
+       quoted and not the ones the gate interrupted. */
+    loadCheaper() {
+      const offer = pendingOffer;
+      if (!offer) { releaseAll(); return; }
+      try { offer.apply(); }
+      catch (e) { /* a failed swap must still not strand the gate */ }
+      releaseAll();
+    },
+
     // A layer that commits *after* a held gesture (radar opening while the gate
     // is up) must not sneak its tiles past the hold.
     adopt(lyr) { if (held) holdTiles(lyr); },
@@ -303,6 +379,8 @@
       }
       const load = $('viewSpendLoadBtn');
       if (load) load.onclick = () => WX.viewspend.loadHere();
+      const cheaper = $('viewSpendCheaperBtn');
+      if (cheaper) cheaper.onclick = () => WX.viewspend.loadCheaper();
       const zoomIn = $('viewSpendZoomInBtn');
       if (zoomIn) zoomIn.onclick = () => WX.mapview.zoomBy(1);
 
@@ -321,4 +399,6 @@
   WX.test.viewSpendReadLimit = readLimit;
   WX.test.viewSpendHeld = () => held;
   WX.test.viewSpendLastQuote = () => lastQuote;
+  WX.test.viewSpendCheaperQuote = cheaperQuote;
+  WX.test.viewSpendPendingOffer = () => pendingOffer;
 })();

@@ -827,6 +827,12 @@ body.picking .leaflet-container{cursor:crosshair;}
 }
 .map-surface-actions{display:flex;gap:6px;pointer-events:auto;white-space:nowrap;}
 .map-surface-actions .btn{height:28px;}
+/* A third action does not fit beside the explanation in 680px, and squeezing
+   the explanation is the wrong trade: the price is the thing the user has to
+   read before answering. When the cheaper-view offer (#17) is on the gate, the
+   buttons take their own row instead. */
+.map-surface-notice.stacked-actions{grid-template-columns:minmax(0,1fr);}
+.map-surface-notice.stacked-actions .map-surface-actions{flex-wrap:wrap;white-space:normal;}
 
 /* ---------- the off state ----------
    This screen is the app's argument: nothing has been spent, and here is what
