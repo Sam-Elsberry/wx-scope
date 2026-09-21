@@ -43,6 +43,20 @@ Every one of these cost real debugging time. None is obvious from the docs.
 - The app requests **512px** tiles with Leaflet's `tileSize` still at 256 (a
   retina trick for sharper upscaling). Measured: 84–92 KB over active weather,
   1.1 KB over clear sky, against ~27 KB for the 256px equivalent.
+- **256px is available as an opt-in data saver** (#17), off by default. The size
+  is a path segment, so the only thing that changes is the URL template — but it
+  changes the weight of every tile, and therefore the ceiling (`radar.js`), the
+  meter's average and the *learned* average (`core.js` keys one per
+  `rainviewer@256`). Re-sampled 2026-09-21 across 60 CONUS positions at z5–z7,
+  both sizes at each: nationally quiet that day (512px tiles ran 1.1–37 KB, so
+  the 84–92 KB active-weather ceiling above was not reproduced and is left
+  alone), but the **ratio** held firmly — 2.69–3.07 on tiles above 10 KB at
+  512px, 2.0–4.2 across the whole quiet sample. The 256px ceiling is derived
+  from that ratio rather than guessed; see §5.7.
+- This is RainViewer-specific. IEM serves single-site tiles at one size and GIBS
+  publishes one size per layer, so the saver is scoped to the composite and says
+  so in its own note when another product is selected. If the composite source
+  changes (#20), re-evaluate all of it.
 - Sends `Content-Length` and `cache-control: max-age=172800` on tiles, so its
   real per-tile size is readable. OpenFreeMap vector resources and **IEM do not
   expose a dependable encoded size** to ordinary browser JavaScript; those

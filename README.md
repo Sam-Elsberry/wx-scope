@@ -243,6 +243,12 @@ the two cannot drift apart:
 `1` **composite** — RainViewer's national mosaic. Works worldwide, has ~2 hours
 of past frames you can scrub and loop, and is the only product with history.
 Native tiles stop at zoom 7, so close-in views are upscaled and look soft.
+Radar settings has a **data saver** for this product: it asks RainViewer for
+256px tiles instead of the 512px ones the app normally uses for sharper
+upscaling, which is roughly a third of the bytes for a softer picture past zoom
+7. It is off by default, every price on screen moves with it, and switching it
+while radar is open discards the frames you have cached and reloads the visible
+one — the control says what that costs before you touch it.
 
 `2` **site** — base reflectivity (`N0B`) from a single NEXRAD via IEM. Native to
 zoom 9, so it stays sharp exactly where the composite goes blurry, and it shows
@@ -626,6 +632,12 @@ places:
    384 KB so ordinary panning is never interrupted, offers "never ask" if you
    are not metered, and — like the basemap — never lets a gesture spend more
    than a tenth of what is left under a cap.
+
+   When the composite is what makes a view expensive, the notice offers a third
+   answer beside paying and not looking: **load smaller radar tiles**, priced in
+   combination with everything else the view would buy. Taking it turns the data
+   saver on and keeps it on. It is only ever offered — the sharp imagery stays
+   the default for anyone who ignores it.
 2. **Prices on everything, before you pay them.** The Layers menu quotes
    GOES before its switch is enabled; the DATA panel keeps separate radar and
    GOES rows plus the combined cost of moving the active map layers, filling
@@ -638,10 +650,13 @@ places:
    right for them to mean anything. `maxNativeZoom`: RainViewer's pyramid stops
    at zoom 7, so past that a *single* radar tile is stretched across the whole
    window — counting screen tiles overstates radar cost by more than 10x. And
-   the per-tile weight has to be for the **512px** tiles the app actually
-   requests: measured 84-92 KB over active weather against 27 KB for the 256px
-   equivalent, so a 256px figure understates a stormy view fourfold. They are
-   worst cases, so reality comes in under them.
+   the per-tile weight has to be for the tile size actually requested. The
+   composite is 512px by default — measured 84-92 KB over active weather
+   against 27 KB for the 256px equivalent, so quoting a 256px figure for it
+   would understate a stormy view fourfold. Turning on the data saver switches
+   the ceiling, the meter's average and the learned measurement together, so
+   neither size is ever priced at the other's weight. They are worst cases, so
+   reality comes in under them.
 3. **An honest estimated data meter.** None of these APIs sends
    `Timing-Allow-Origin`, so resource timing reports `transferSize: 0` and the
    obvious measurement — `arrayBuffer().byteLength` — gives the *decompressed*

@@ -149,6 +149,22 @@
   const BASEMAP_TILE_FALLBACK_BYTES = 640 * 1024;
   const BASEMAP_SETUP_BYTES = 24 * 1024;
   const REFL_TILE_BYTES = 90 * 1024;
+  /* Data saver (#17): RainViewer serves the same composite tile at either size,
+     so the choice is purely sharpness against bytes. The 512px ceiling above
+     stands on tiles measured over active weather; a quiet national picture
+     cannot re-measure a worst case, so the 256px ceiling is derived from the
+     ratio between the two sizes, which is what a quiet day *can* establish.
+     Sampled 2026-09-21 over 60 CONUS positions at z5-z7, each at both sizes:
+     on tiles heavy enough to matter (above 10 KB at 512px) the 512:256 ratio
+     ran 2.69-3.07. Dividing the 512px ceiling by 2.5 therefore stays above the
+     worst ratio observed, with margin — a ceiling too low is a lie, one too
+     high is merely cautious (§5.7). It also lands well clear of the 27 KB
+     measured directly on a 256px tile over active weather in #17. */
+  const REFL_SAVER_TILE_BYTES = Math.ceil(REFL_TILE_BYTES / 2.5);
+  const REFL_TILE_PX = 512;
+  const REFL_SAVER_TILE_PX = 256;
+  // The learned-average bucket the saver's tiles land in (core.js SOURCES).
+  const REFL_SAVER_SOURCE = 'rainviewer@256';
   const SITE_TILE_BYTES = 30 * 1024;
   // Sampled from live GIBS tiles rather than assumed, and kept above the
   // observed range because these are ceilings. Both bands are greyscale, so
@@ -248,6 +264,12 @@
   // this app can do.
   let loopLen = WX.store.int('loopFrames', 0, 8, 4);
   if (loopLen !== 0 && loopLen !== 4 && loopLen !== 8) loopLen = 4;
+  /* Data saver: request the composite at 256px instead of 512px. Off by
+     default, because the sharp imagery is what the app promises unless the
+     user chooses otherwise. §5.7a: a preference that changes what gets spent
+     is read through `WX.store.bool`, so the string "false" cannot turn it on
+     (or, worse here, leave it on and quote the wrong price). */
+  let dataSaver = false;
 
   // Reflectivity frames, keyed by scan time. Kept alive between frames so the
   // loop is a change of opacity rather than a teardown and rebuild — that
@@ -316,6 +338,11 @@
   // drop all key off this and not off which product is selected.
   function isFrameProduct() { return P().kind === 'frames'; }
   function isSatProduct() { return P().source === 'gibs'; }
+  // The data saver is RainViewer-specific: it is a property of that tile API,
+  // not of frame products in general, and GIBS publishes one size only.
+  function isCompositeProduct() { return P().source === 'rainviewer'; }
+  function saverActive() { return dataSaver && isCompositeProduct(); }
+  function compositeTilePx() { return dataSaver ? REFL_SAVER_TILE_PX : REFL_TILE_PX; }
   // The metadata object the current frame list came from. showFrame refuses to
   // run without one, because a frame list outliving its metadata is how a
   // layer gets built against the wrong host.
@@ -642,6 +669,11 @@
     }
     const cancel = $('radarCancelBtn');
     if (cancel) cancel.hidden = !radarBusy();
+    // A size change mid-load would leave the frame an in-flight open is about
+    // to commit built against the size the user just turned off, under quotes
+    // describing the other one. The control waits for the load to settle.
+    const saver = $('radarSaverToggle');
+    if (saver) saver.disabled = radarBusy();
     const tag = $('radarStateTag');
     // A held layer is not simply "on": nothing has been loaded for the view the
     // user is looking at, and the switch must say so (§5.10).
@@ -754,7 +786,17 @@
     return measured ? Math.max(assumed, measured) : assumed;
   }
 
-  function productTileBytes() { return ceilingFor(P().source, P().tileBytes); }
+  /* The ceiling, the meter's average and the learned measurement all have to
+     move together with the tile size, or the saver quotes the sharp view's
+     price (or worse, the sharp view quotes the saver's). `productSourceKey()`
+     is the bucket key, not the host: core.js keys a learned average by size. */
+  function productSourceKey() { return saverActive() ? REFL_SAVER_SOURCE : P().source; }
+  function productAssumedBytes() { return saverActive() ? REFL_SAVER_TILE_BYTES : P().tileBytes; }
+  function productTileBytes() { return ceilingFor(productSourceKey(), productAssumedBytes()); }
+  function productMeanBytes() {
+    return typeof WX.tileMeanBytes === 'function'
+      ? WX.tileMeanBytes(productSourceKey()) : productTileBytes();
+  }
   function basemapTileBytes() { return ceilingFor('openfreemap', BASEMAP_TILE_FALLBACK_BYTES); }
   function basemapQuote() {
     if (WX.mapview && typeof WX.mapview.basemapCost === 'function') {
@@ -850,8 +892,33 @@
       'Loop ' + WX.timeOf(frames[loopStart()].time) + '–' + WX.timeOf(frames[frames.length - 1].time) : '';
     const cacheHelp = $('frameCacheHelp');
     if (cacheHelp) cacheHelp.textContent = 'Filled marks: cached, free. Hollow marks: download one frame (~' + WX.fmtBytes(frame) + '). Preview is free.';
+    renderSaverNote(radarTiles);
     renderFrameTicks();
     renderRefreshState();
+  }
+
+  /* The data-saver control is a visible trigger like every other one here, so
+     it quotes before it is touched: what the two sizes weigh, and — while the
+     radar is open on the composite — what flipping it costs right now, because
+     every cached frame is discarded and the visible one is bought again. */
+  function renderSaverNote(radarTiles) {
+    const note = $('radarSaverNote');
+    if (!note) return;
+    if (!isCompositeProduct()) {
+      note.textContent = 'Composite only. Single-site and velocity tiles come from IEM at one size.';
+      return;
+    }
+    const otherCeiling = dataSaver
+      ? ceilingFor(P().source, P().tileBytes)
+      : ceilingFor(REFL_SAVER_SOURCE, REFL_SAVER_TILE_BYTES);
+    const size = dataSaver
+      ? '256px tiles now: roughly a third of the bytes, and softer past zoom 7.'
+      : '512px tiles now: the sharp default. 256px is roughly a third of the bytes.';
+    const swap = open && frames.length
+      ? ' Switching discards every cached frame and reloads this one (~' +
+        WX.fmtBytes(radarTiles * otherCeiling) + ').'
+      : '';
+    note.textContent = size + swap;
   }
 
   /* One mark per frame under the scrubber: filled if its tiles are already
@@ -1248,7 +1315,7 @@
       return GIBS_BASE + '/' + satMeta.layer + '/default/' + frame.iso + '/' +
         P().tms + '/{z}/{y}/{x}.png';
     }
-    return reflMeta.host + frame.path + '/512/{z}/{x}/{y}/2/1_1.png';
+    return reflMeta.host + frame.path + '/' + compositeTilePx() + '/{z}/{x}/{y}/2/1_1.png';
   }
 
   function frameLayerFor(frame) {
@@ -2444,6 +2511,67 @@
     } else playStep(true);
   }
 
+  /* ================= data saver (#17) =================
+     Changing tile size invalidates every cached frame: their layers were built
+     against the other size's URL template and Leaflet will not rewrite it. So
+     this is a deliberate teardown, not an optimisation to skip — leaving the
+     old frames on the map would let a later pan quietly buy 512px tiles while
+     the interface said data saver, which is the kind of lie §5.5 and §5.7
+     exist to prevent.
+
+     The switch therefore costs one frame when the radar is open, and the
+     control says so before it is touched. Everything else the user had cached
+     is gone, and the loop price in the DATA panel goes back up to say so. */
+  async function reloadForTileSize() {
+    if (!open || !isCompositeProduct() || !frames.length) { renderCosts(); return; }
+    stopHistPlay();
+    const gen = newGen();
+    refreshSeq++;
+    const committed = frames.findIndex(f => f.time === frameEpoch);
+    const target = committed >= 0 ? committed : frames.length - 1;
+    // Busy for the same reason a product switch is: the map is deliberately
+    // empty for a moment, and "no image" would read as a failure rather than
+    // as the reload the user just asked for.
+    switchBusy = gen;
+    dropFrameLayers(null);
+    // Nothing is on the map between here and the reload, so nothing may claim
+    // to be: an age, a caption or a legend describing a layer that was just
+    // removed is exactly the mislabelled-picture failure the product switch
+    // was made transactional to avoid.
+    frameEpoch = null;
+    tileHealth = null;
+    captionShort('loading ' + P().tag + '…');
+    renderLegend();
+    renderAge();
+    renderRefreshState();
+    renderCosts();
+    // allowCap: the user pressed this, and manual actions stay allowed over
+    // the cap. A failed reload leaves an explicit empty state, not old imagery.
+    let shown = null;
+    try {
+      shown = await showFrame(target, { gen: gen, allowCap: true, announce: true });
+    } finally {
+      if (switchBusy === gen) switchBusy = null;
+      renderRefreshState();
+    }
+    // Only the reload that is still the current one, and still left the map
+    // empty, may write the empty state. A newer request that has already
+    // committed a frame owns the caption.
+    if (shown === true || stale(gen) || frameEpoch != null) return;
+    captionShort('No radar image is shown.');
+    renderCosts();
+  }
+
+  function setDataSaver(on) {
+    const next = on === true;
+    if (next === dataSaver) { renderCosts(); return Promise.resolve(); }
+    dataSaver = next;
+    WX.store.set('radarDataSaver', dataSaver);
+    const toggle = $('radarSaverToggle');
+    if (toggle) toggle.checked = dataSaver;
+    return reloadForTileSize();
+  }
+
   function applyLoopLen() {
     loopLen = parseInt($('loopLenSelect').value, 10) || 0;
     WX.store.set('loopFrames', loopLen);
@@ -2464,6 +2592,8 @@
     refreshFrame: refreshFrame,
     togglePlay: toggleHistPlay,
     setProduct: switchProduct,
+    get dataSaver() { return dataSaver; },
+    setDataSaver: setDataSaver,
     renderCosts: renderCosts,
     latestFrame() {
       if (!open || !isFrameProduct() || !frames.length) return;
@@ -2656,6 +2786,7 @@
       $('radarAutoToggle').onchange = syncPoller;
       $('radarAutoInterval').onchange = () => { if ($('radarAutoToggle').checked) syncPoller(); };
       $('radarAdaptToggle').onchange = syncPoller;
+      $('radarSaverToggle').onchange = () => setDataSaver($('radarSaverToggle').checked);
 
       WX.on('map:click', onMotionClick);
 
@@ -2686,8 +2817,7 @@
           quote() {
             if (!open || !activeLayer()) return null;
             const tiles = tilesForLayer(productNativeZoom());
-            const mean = typeof WX.tileMeanBytes === 'function'
-              ? WX.tileMeanBytes(P().source) : productTileBytes();
+            const mean = productMeanBytes();
             return {
               expected: tiles * mean,
               ceiling: tiles * productTileBytes(),
@@ -2697,6 +2827,27 @@
               // (#15), and the user would meet that bill on a keypress they
               // reasonably believe they have already paid for.
               pending: unloadedFrameCount() * tiles * productTileBytes()
+            };
+          },
+          /* #17: a view priced above the threshold has exactly two answers
+             today — pay it, or don't see it. The composite has a third, so it
+             is offered here at its own price. Offered, never taken on the
+             app's initiative: this flips a stored preference and gives up
+             sharpness, which is the user's call, and the sharp imagery stays
+             the default for anyone who does not answer. */
+          cheaper() {
+            if (!open || !activeLayer() || !isCompositeProduct() || dataSaver) return null;
+            const tiles = tilesForLayer(productNativeZoom());
+            const mean = typeof WX.tileMeanBytes === 'function'
+              ? WX.tileMeanBytes(REFL_SAVER_SOURCE) : REFL_SAVER_TILE_BYTES;
+            return {
+              label: 'Load smaller radar tiles',
+              note: 'Smaller radar tiles',
+              expected: tiles * mean,
+              ceiling: tiles * ceilingFor(REFL_SAVER_SOURCE, REFL_SAVER_TILE_BYTES),
+              // The reload builds the replacement layer before viewspend hands
+              // the view back, so the tiles bought here are the 256px ones.
+              apply() { return setDataSaver(true); }
             };
           },
           targets() {
@@ -2825,9 +2976,16 @@
       $('opacityRange').value = String(WX.store.int('radarOpacity', 20, 100, 65));
       $('opacityValue').textContent = $('opacityRange').value + '%';
       $('legendToggle').checked = WX.store.bool('legend', true);
+      // §5.7a. A saver flag read by truthiness would leave the cheap tiles
+      // selected while every quote on screen described the expensive ones.
+      dataSaver = WX.store.bool('radarDataSaver', false);
+      $('radarSaverToggle').checked = dataSaver;
       $('loopLenSelect').value = String(loopLen);
 
       setChrome(false);
+      // Every quote above was rendered before the stored preferences were
+      // read. Price them again now that the tile size is the restored one.
+      renderCosts();
     }
   };
 
@@ -2861,6 +3019,11 @@
 
   WX.test = WX.test || {};
   WX.test.settleSelection = settleSelection;
+  WX.test.radarDataSaver = () => dataSaver;
+  WX.test.radarTileUrl = frameTileUrl;
+  WX.test.radarProductSourceKey = productSourceKey;
+  WX.test.radarProductTileBytes = productTileBytes;
+  WX.test.reflSaverTileBytes = REFL_SAVER_TILE_BYTES;
   WX.test.defaultLoopLength = 4;
   WX.test.compositeData = compositeData;
   WX.test.radarPollSeconds = pollSeconds;
