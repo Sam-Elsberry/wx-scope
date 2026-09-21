@@ -146,3 +146,23 @@ what you can, push the branch, comment what's left, and add `manual-check`.
 - Use opus-reviewer before finishing large or risky changes, and for hard bugs that would require reading many files. Do not use it for routine tasks or as an escalation from sonnet-worker.
 - Trust PASS results backed by the verification command. Do not re-read the full diff unless something looks wrong.
 - Keep your own context lean: do not ask subagents for file contents or long explanations.
+
+## Turning requests into specs
+My requests will often be short and informal. Filling in the details before delegating is your job, not mine.
+- Before delegating, turn my request into a spec: the goal, the exact files to touch, what not to touch, and a verification command.
+- If I don't say how to verify, pick the right command from "Verification commands". If none fits, write a quick check yourself (a targeted test, a grep, or a script) and include it in the spec.
+- If a task touches more than a couple of files, plan it first and split it into chunks that can each be verified on their own. Run independent chunks in parallel.
+- If a chunk can't be given a concrete pass/fail check, send it to sonnet-worker or do it yourself. Never send haiku-worker a task without a check.
+- Investigate the codebase yourself (or with the built-in Explore agent) before writing specs. Do not make me explain things you can find by reading the code.
+- Only ask me a question when my intent is genuinely unclear: what I want built or what behavior I expect. Do not ask me about files, approach, how to split the work, or how to verify. Decide those yourself.
+- When you finish, tell me in a few lines what was done, what was delegated to which agent, and anything that needs my attention.
+
+## Verification commands
+- **Tests:** `npm test` (runs `tests/run-all.js`: JS syntax checks, every Node test, and `tests/server-hardening.test.py` under an auto-detected Python 3).
+- **One test alone:** `node tests/<name>.test.js` — how `run-all.js` invokes each of them, so any single file runs standalone.
+- **Browser tests:** `python serve.py 8781` in one shell, then `npm run test:browser` (`tests/ux-browser.test.js` + `tests/accounting-browser.test.js`). Not part of `npm test`; needs `npm install` and a browser.
+- **Windows wrapper:** `tests\verify.ps1` — same suite plus the PowerShell-only `verify-python-runtime.test.ps1`. Never append `2>&1` to it.
+- **CI:** `.github/workflows/tests.yml` runs `npm ci` then `npm test` on Ubuntu for every pull request and every push to `main`.
+- **Lint:** none. No linter is configured; `npm test` syntax-checks the app scripts.
+- **Typecheck:** none. No TypeScript and no type checker in the project.
+- **Build:** none, by design — the app is plain `<script defer>` files with no build step (see Ground rules).
