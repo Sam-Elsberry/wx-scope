@@ -1,24 +1,30 @@
 /* gazetteer.js — offline city/ZIP search index, built once from the US
-   Census Bureau's 2024 Gazetteer files (scripts/build-gazetteer.py).
+   Census Bureau's 2024 Gazetteer files plus a Population Estimates Program
+   (PEP) population join (scripts/build-gazetteer.py).
 
    Two independent datasets, each a priced, user-confirmed, one-time download:
-     data/gazetteer-places-2024.txt  — city/place names, needed for name queries
+     data/gazetteer-places-2024.txt  — city/place names + population, needed
+                                        for name queries and for mapview.js's
+                                        offline town labels (issue #19)
      data/gazetteer-zips-2024.txt    — ZIP code tabulation areas, only needed
                                         for a bare 5-digit query
 
    Neither file is part of the offline app shell (see sw.js SHELL): it would
    blow OFFLINE_SHELL_BYTES for a feature most sessions never touch. Instead,
-   the first search that needs a dataset shows its cost and a Download button
-   (location.js); nothing here ever fetches without that explicit confirm.
-   A successful download is kept in its own Cache Storage entry
-   (`wx-gazetteer-2024`, not `wx-shell-*`) so later sessions read local. */
+   the first search or map view that needs a dataset shows its cost and a
+   Download button (location.js, mapview.js); nothing here ever fetches
+   without that explicit confirm. A successful download is kept in its own
+   Cache Storage entry (`wx-gazetteer-2024`, not `wx-shell-*`) so later
+   sessions read local — and both features share one download, so a session
+   that has already searched a city never has to download again to see labels
+   (or vice versa). */
 (function (WX) {
   'use strict';
 
   // Exact byte sizes of the committed data files. tests/gazetteer-search.test.js
   // asserts these equal fs.statSync(...).size, so a rebuilt file with a stale
   // constant fails CI instead of silently mis-quoting the cost.
-  const PLACES_BYTES = 851867;
+  const PLACES_BYTES = 955200;
   const ZIPS_BYTES = 648729;
 
   const DATASETS = {
@@ -77,7 +83,11 @@
       const name = parts[0], usps = parts[1];
       const lat = Number(parts[2]) / 1000, lon = Number(parts[3]) / 1000;
       if (!name || !usps || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      out.push({ name: name, normalized: normalizeName(name), usps: usps, lat: lat, lon: lon });
+      // The 5th column (population, #19) is optional: older fixtures and any
+      // row the Census PEP program does not estimate (mainly CDPs) omit it.
+      const rawPop = parts.length > 4 ? parts[4] : '';
+      const pop = rawPop && /^\d+$/.test(rawPop) ? parseInt(rawPop, 10) : null;
+      out.push({ name: name, normalized: normalizeName(name), usps: usps, lat: lat, lon: lon, pop: pop });
     }
     return out;
   }
@@ -212,6 +222,24 @@
     return combined.map(p => ({ display_name: p.name + ', ' + p.usps, lat: p.lat, lon: p.lon }));
   }
 
+  // Synchronous, no fetch: every place already parsed into memory (from a
+  // prior loadFromCache()/download()) whose point falls in the given bounds
+  // and whose population exceeds minPop. Returns null, not [], when the
+  // places dataset is not loaded — a caller must tell "no towns here" apart
+  // from "nothing to search yet" (mapview.js's download prompt depends on it).
+  // Places with no PEP estimate (`pop === null`) never pass a minPop > 0 filter.
+  function placesIn(south, west, north, east, minPop) {
+    if (!ready('places')) return null;
+    const min = Number(minPop) || 0;
+    const out = [];
+    for (const p of parsed.places) {
+      if (p.lat < south || p.lat > north || p.lon < west || p.lon > east) continue;
+      if (typeof p.pop !== 'number' || p.pop <= min) continue;
+      out.push({ name: p.name, st: p.usps, lat: p.lat, lon: p.lon, pop: p.pop });
+    }
+    return out;
+  }
+
   WX.gazetteer = {
     PLACES_BYTES: PLACES_BYTES,
     ZIPS_BYTES: ZIPS_BYTES,
@@ -222,7 +250,8 @@
     kindFor(q) { return isZipQuery(q) ? 'zips' : 'places'; },
     loadFromCache: loadFromCache,
     download: download,
-    search: search
+    search: search,
+    placesIn: placesIn
   };
 
   WX.test = WX.test || {};

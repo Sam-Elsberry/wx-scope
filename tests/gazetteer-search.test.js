@@ -14,11 +14,11 @@ const source = fs.readFileSync(path.join(root, 'js', 'gazetteer.js'), 'utf8');
 
 const PLACES_FIXTURE = [
   '# US Census Bureau 2024 Gazetteer (public domain): places',
-  'Norman\tAR\t34459\t-93677',
-  'Norman\tNC\t35170\t-79723',
-  'Norman\tNE\t40479\t-98792',
-  'Norman\tOK\t35241\t-97345',
-  'Normandy\tMO\t38712\t-90322'
+  'Norman\tAR\t34459\t-93677\t' /* no PEP estimate, e.g. a CDP */,
+  'Norman\tNC\t35170\t-79723\t3200',
+  'Norman\tNE\t40479\t-98792\t480',
+  'Norman\tOK\t35241\t-97345\t128026',
+  'Normandy\tMO\t38712\t-90322\t4879'
 ].join('\n') + '\n';
 
 const ZIPS_FIXTURE = [
@@ -92,6 +92,14 @@ function boot(options = {}) {
   assert.strictEqual(parsedPlaces.length, 5, 'header line was parsed as a place row');
   assert(parsedPlaces.every(p => p.name !== '#'), 'the comment line leaked into parsed places');
 
+  // The optional 5th (population) column: present values parse to numbers,
+  // and a blank column (no PEP estimate, e.g. most CDPs) parses to null, not 0
+  // or NaN — a 0 or NaN population must never pass a minPop filter by accident.
+  const normanOK = parsedPlaces.find(p => p.usps === 'OK');
+  assert.strictEqual(normanOK.pop, 128026, 'a present population column did not parse');
+  const normanAR = parsedPlaces.find(p => p.usps === 'AR');
+  assert.strictEqual(normanAR.pop, null, 'a blank population column did not parse to null');
+
   const parsedZips = g0.WX.test.gazetteerParse.parseZips(ZIPS_FIXTURE);
   assert.strictEqual(parsedZips.length, 2, 'header line was parsed as a ZIP row');
 
@@ -113,6 +121,18 @@ function boot(options = {}) {
   const bareNorman = search.WX.gazetteer.search('Norman');
   assert(bareNorman.length >= 4, 'an ambiguous city name did not return its several states');
 
+  // placesIn(): mapview.js's offline town-label source (#19). Synchronous,
+  // filters by bounding box and population, and never fabricates a population
+  // for a place the PEP program did not estimate (Norman, AR, above).
+  const bounds = search.WX.gazetteer.placesIn(-90, -180, 90, 180, 5000);
+  const names = bounds.map(p => p.name + ', ' + p.st);
+  assert(names.includes('Norman, OK'), 'placesIn missed a place over the population threshold');
+  assert(!names.includes('Norman, NC'), 'placesIn included a place under the population threshold');
+  assert(!names.includes('Norman, AR'), 'placesIn included a place with no population estimate at all');
+  assert(!names.includes('Normandy, MO'), 'placesIn included a place under the population threshold');
+  const narrow = search.WX.gazetteer.placesIn(0, 0, 1, 1, 0);
+  assert.strictEqual(narrow.length, 0, 'placesIn ignored the bounding box');
+
   // ZIP search.
   assert.strictEqual(await search.WX.gazetteer.loadFromCache('zips'), true, 'ZIP cache hit was reported as a miss');
   const zipHit = search.WX.gazetteer.search('73069');
@@ -131,6 +151,8 @@ function boot(options = {}) {
   assert.strictEqual(noCache.WX.gazetteer.search('Norman, OK').length, 0,
     'search() fetched or fabricated a result before any dataset was downloaded');
   assert.strictEqual(noCache.trackedFetches.length, 0, 'search() before download triggered a network fetch');
+  assert.strictEqual(noCache.WX.gazetteer.placesIn(-90, -180, 90, 180, 0), null,
+    'placesIn() returned a result list instead of null before the places dataset was loaded');
 
   // Only an explicit download() call may fetch, and it does so exactly once.
   const download = boot({ responses: { 'gazetteer-places-2024.txt': PLACES_FIXTURE } });

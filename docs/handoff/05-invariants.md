@@ -30,11 +30,14 @@ The established mechanisms are:
 
 Paid public entry points also use `WX.singleFlight`. Buttons, A/W shortcuts and
 pollers share one promise while a request is active; disabled markup is only
-presentation. Location search/reverse and town labels additionally use request
+presentation. Location search/reverse additionally use request
 sequences/controllers, and every `catch`/`finally` checks the same context as its
 success path. Applying any location invalidates and aborts both late search and
 reverse-name results. Service-worker UI continuations similarly bind to the
-specific controller generation across verification awaits.
+specific controller generation across verification awaits. Town labels (#19)
+are a synchronous local lookup (`WX.gazetteer.placesIn()`), not a per-view
+request, but the one-time places-index download it depends on still guards
+against a superseded view the same way (`labelsSeq` in `mapview.js`).
 
 Put every mutation *after* the check. A superseded load must not remove the
 winner's layer, re-enable a control, or rewrite a caption on its way out.
@@ -224,8 +227,10 @@ cautious.
 
 `WX.store.get()` returns whatever valid JSON is in storage, so the *string*
 `"false"` is truthy. Several consumers read exactly that way, and a corrupt or
-hand-edited value could therefore restore alert polling, alert-linked condition
-refreshes, or town-label requests — all of which spend money on their own.
+hand-edited value could therefore restore alert polling or alert-linked
+condition refreshes, which spend money on their own. (Town labels, #19, are a
+local lookup with no per-view spend; only their one-time places-index
+download is priced, and it is gated the same way as every other download.)
 
 Use `WX.store.bool` / `pick` / `int` (all built on `WX.store.typed`) for
 anything of the kind. They accept only the documented shape, delete the entry
@@ -323,9 +328,10 @@ Persistent totals flush synchronously on `pagehide` and when the document
 becomes hidden. A local-midnight timer rolls daily usage and emits `data:uncap`
 without waiting for another request. Boot registers cap listeners, restores
 module controls, evaluates the cap, then emits `data:ready`; saved polling may
-start only after that event and only below the cap. Cap entry also pauses/aborts
-town-label network work without erasing the user's label preference, and cap
-exit retries it under the current view.
+start only after that event and only below the cap. Town labels (#19) no
+longer have per-view network work for the cap to pause: `WX.gazetteer.download()`
+itself refuses at the cap the same way the offline-shell save button does, and
+that is the only place a cap can affect them.
 
 ### 5.9 Offline shell publication has scope, build and operation ownership
 

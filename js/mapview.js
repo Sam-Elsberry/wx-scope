@@ -88,27 +88,10 @@
 
   /* ---------- town labels ---------- */
   let labelsEnabled = false;
-  let labelsPausedByCap = false;
   let labelsDebounce = null;
-  let labelsLastFetch = 0;
-  let labelsController = null;
   let labelsSeq = 0;
-  const MIN_LABEL_ZOOM = 11;            // a genuine city-level view; keeps the bbox small & fast
-  const LABELS_MIN_INTERVAL_MS = 3000;  // courtesy floor between Overpass queries
-  // Overpass is a shared community server and routinely takes 4-10s under load,
-  // and hands out 504s in bursts. A tight timeout turns "slow" into "broken",
-  // and a retry turns most of those bursts into a successful query.
-  const LABELS_TIMEOUT_MS = 15000;
-  const LABELS_RETRY_DELAY_MS = 4000;
-  // Mirrors, tried in order. The main instance is the one that 504s in bursts,
-  // and when it does it tends to keep doing it for a while — so a failure moves
-  // on to the next mirror rather than asking the same busy server twice.
-  const OVERPASS_ENDPOINTS = [
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.osm.jp/api/interpreter'
-  ];
-  let endpointIdx = 0;
+  const MIN_LABEL_ZOOM = 11;            // a genuine city-level view; keeps the label count sane
+  const LABEL_MIN_POP = 5000;
 
   /* ---------- warning polygons ----------
      Real NWS-issued warning/watch geometry, when the alert has any. This is
@@ -489,7 +472,7 @@
     // already committed. Dropping first and buying back a cheap view on moveend
     // is the only ordering where an expensive gesture can still be refused.
     map.on('movestart zoomstart', () => {
-      cancelLabelRequest();
+      cancelLabelWait();
       destroyBaseLayer();
       WX.emit('map:viewchange');
     });
@@ -518,8 +501,7 @@
     labelsLayer = null;
     motionLayer = null;
     hereMarker = null;
-    clearTimeout(labelsDebounce);
-    cancelLabelRequest();
+    cancelLabelWait();
     const empty = $('mapEmpty');
     const controls = $('mapCtl');
     const layersControl = $('layersControl');
@@ -532,14 +514,18 @@
     WX.emit('map', { open: false });
   }
 
-  /* ---------- Overpass town labels ---------- */
+  /* ---------- offline town labels (US Census places index, #19) ----------
+     Replaces the old Overpass fetch-per-view: WX.gazetteer.placesIn() is a
+     synchronous, in-memory bounding-box lookup over data already downloaded
+     once (js/gazetteer.js), so panning/zooming spends nothing. The only
+     network request this feature can ever make is the one-time, priced,
+     user-confirmed places-index download, and only when the Download button
+     is pressed (never automatically). */
   function clearLabels() { if (labelsLayer) labelsLayer.clearLayers(); }
 
-  function cancelLabelRequest() {
+  function cancelLabelWait() {
     clearTimeout(labelsDebounce);
-    labelsSeq++;
-    if (labelsController) labelsController.abort();
-    labelsController = null;
+    labelsSeq++;    // invalidates any in-flight loadFromCache() from a superseded view
   }
 
   function status(text) {
@@ -547,139 +533,96 @@
     if (el) el.textContent = text;
   }
 
-  function labelsMaySpend() {
-    return labelsEnabled && !labelsPausedByCap && !(WX.data && WX.data.capHit);
+  function showIndexBtn() {
+    const btn = $('labelsIndexBtn');
+    if (!btn) return;
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.textContent = 'Download (≈ ' + WX.fmtBytes(WX.gazetteer.PLACES_BYTES) + ')';
+  }
+
+  function hideIndexBtn() {
+    const btn = $('labelsIndexBtn');
+    if (btn) btn.hidden = true;
   }
 
   function scheduleLabels(delay) {
-    clearTimeout(labelsDebounce);
-    cancelLabelRequest();
-    if (!labelsMaySpend()) {
-      if (labelsEnabled) status('town names paused by data cap');
-      return;
-    }
-    const seq = labelsSeq;
-    labelsDebounce = setTimeout(() => fetchLabels(1, seq), delay);
+    cancelLabelWait();
+    if (!labelsEnabled) return;
+    labelsDebounce = setTimeout(updateLabels, delay);
   }
 
-  async function fetchLabels(attempt, seq) {
-    attempt = attempt || 1;
-    if (seq == null) { cancelLabelRequest(); seq = labelsSeq; }
-    const map0 = map;
-    const live = () => labelsMaySpend() && map === map0 && seq === labelsSeq;
-    if (!labelsMaySpend()) {
-      if (labelsEnabled) status('town names paused by data cap');
-      return;
+  function renderFromIndex() {
+    if (!map || !labelsLayer) return;
+    const b = map.getBounds();
+    const places = WX.gazetteer.placesIn(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), LABEL_MIN_POP);
+    if (places == null) return;   // index dropped out from under us; caller already handles that path
+    clearLabels();
+    for (const p of places) {
+      L.circleMarker([p.lat, p.lon], { radius: 0, opacity: 0, fillOpacity: 0, interactive: false })
+        .bindTooltip(WX.escapeHtml(p.name), {
+          permanent: true, direction: 'right', offset: [2, 0],
+          className: 'town-label', interactive: false
+        })
+        .addTo(labelsLayer);
     }
+    status(places.length ? places.length + ' town' + (places.length === 1 ? '' : 's') + ' labeled'
+                          : 'no towns over 5k in this view');
+  }
+
+  async function updateLabels() {
+    hideIndexBtn();
+    if (!labelsEnabled) return;
     // Every other map-dependent control explains itself when the map is off;
     // this one used to tick its box and then sit there silently.
-    if (!map) { status('load weather imagery first — town names need the map on screen'); return; }
+    if (!map) { clearLabels(); status('load weather imagery first — town names need the map on screen'); return; }
     if (map.getZoom() < MIN_LABEL_ZOOM) {
       clearLabels();
       status('zoom in to ' + MIN_LABEL_ZOOM + '+ to load town names (currently ' + map.getZoom() + ')');
       return;
     }
-    // Rate limit by *deferring*, not dropping: the original returned early here,
-    // so panning quickly meant the view you settled on never got its labels.
-    const since = Date.now() - labelsLastFetch;
-    if (since < LABELS_MIN_INTERVAL_MS) { scheduleLabels(LABELS_MIN_INTERVAL_MS - since); return; }
-    labelsLastFetch = Date.now();
-
-    const b = map.getBounds();
-    const query = '[out:json][timeout:12];node["place"~"^(city|town|village)$"]["population"](' +
-      b.getSouth().toFixed(3) + ',' + b.getWest().toFixed(3) + ',' +
-      b.getNorth().toFixed(3) + ',' + b.getEast().toFixed(3) + ');out body;';
-
-    if (labelsController) labelsController.abort();   // now actually wired to the request
-    const controller = new AbortController();
-    labelsController = controller;
-
-    const endpoint = OVERPASS_ENDPOINTS[endpointIdx];
-    const host = endpoint.replace(/^https?:\/\//, '').split('/')[0];
-    status(attempt > 1 ? 'retrying town names via ' + host + '…' : 'loading town names…');
-
-    // A failure moves to the next mirror rather than asking the same busy
-    // server again. One pass through the list, then give up and say so.
-    const again = reason => {
-      if (attempt >= OVERPASS_ENDPOINTS.length || controller !== labelsController) {
-        status(reason);
-        return;
-      }
-      if (!labelsMaySpend()) {
-        cancelLabelRequest();
-        status('town names paused by data cap');
-        return;
-      }
-      endpointIdx = (endpointIdx + 1) % OVERPASS_ENDPOINTS.length;
-      labelsController = null;
-      labelsLastFetch = 0;
-      clearTimeout(labelsDebounce);
-      labelsDebounce = setTimeout(() => fetchLabels(attempt + 1, seq), LABELS_RETRY_DELAY_MS);
-    };
-
-    try {
-      const res = await WX.quietFetch(endpoint + '?data=' + encodeURIComponent(query),
-        { timeoutMs: LABELS_TIMEOUT_MS, signal: controller.signal });
-      if (controller !== labelsController || !live()) return;    // superseded by a newer view
-      if (!res.ok) {
-        again('every Overpass mirror is busy right now (last: HTTP ' + res.status + ') — try again shortly');
-        return;
-      }
-      const data = await res.json();
-      if (controller !== labelsController || !live()) return;
-      if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.elements)) {
-        again('every Overpass mirror returned malformed town data — try again shortly');
-        return;
-      }
-      const shown = renderLabels(data.elements);
-      status(shown ? shown + ' town' + (shown === 1 ? '' : 's') + ' labeled'
-                   : 'no towns over 5k found in this view');
-    } catch (e) {
-      if (controller !== labelsController || !live()) return;    // we cancelled it ourselves
-      if (e.name === 'AbortError') {
-        again('every Overpass mirror timed out — they are shared public servers; pan slightly to retry');
-      } else {
-        again('failed to load town names (' + e.message + ')');
-      }
-    } finally {
-      if (controller === labelsController) labelsController = null;
+    if (!WX.gazetteer.available()) {
+      clearLabels();
+      status('town names need the app served (run.cmd or serve.py), not opened as a file');
+      return;
     }
-  }
+    if (WX.gazetteer.ready('places')) { renderFromIndex(); return; }
 
-  /* Overpass elements are third-party JSON, and "finite after coercion" is not
-     a validation: Number(null), Number('') and Number([]) are all 0, so a
-     malformed element passed the test, put its label on Null Island at (0, 0)
-     and was counted as a labelled town. Coordinates must be real numbers in
-     range. One bad element must also be skipped rather than throwing out of
-     the loop, which cleared the layer and reported the whole batch as failed. */
-  function labelPoint(el) {
-    if (!el || typeof el !== 'object') return null;
-    const lat = el.lat, lon = el.lon;
-    if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) return null;
-    if (typeof lon !== 'number' || !Number.isFinite(lon) || lon < -180 || lon > 180) return null;
-    return [lat, lon];
-  }
-
-  function renderLabels(elements) {
-    if (!labelsLayer) return 0;
+    const map0 = map;
+    const seq = ++labelsSeq;
+    const live = () => labelsEnabled && map === map0 && seq === labelsSeq;
+    // Free: reads only this origin's own Cache Storage. A prior search-box
+    // download (or an earlier session's) means labels just appear here with
+    // no prompt at all.
+    const cached = await WX.gazetteer.loadFromCache('places');
+    if (!live()) return;
+    if (cached) { renderFromIndex(); return; }
     clearLabels();
-    let count = 0;
-    for (const el of elements) {
-      const point = labelPoint(el);
-      if (!point) continue;
-      const rawPop = (el.tags && el.tags.population) ? String(el.tags.population).replace(/[^\d]/g, '') : '';
-      const pop = parseInt(rawPop, 10);
-      const name = el.tags && (el.tags.name || el.tags['name:en']);
-      if (!pop || pop <= 5000 || typeof name !== 'string' || !name) continue;
-      L.circleMarker(point, { radius: 0, opacity: 0, fillOpacity: 0, interactive: false })
-        .bindTooltip(WX.escapeHtml(name), {
-          permanent: true, direction: 'right', offset: [2, 0],
-          className: 'town-label', interactive: false
-        })
-        .addTo(labelsLayer);
-      count++;
+    status('Town names use the offline US places index — one-time download (≈ ' +
+      WX.fmtBytes(WX.gazetteer.PLACES_BYTES) + ')');
+    showIndexBtn();
+  }
+
+  async function downloadPlacesIndex() {
+    const btn = $('labelsIndexBtn');
+    const map0 = map;
+    const seq = labelsSeq;
+    const live = () => labelsEnabled && map === map0 && seq === labelsSeq;
+    if (btn) { btn.disabled = true; btn.textContent = 'Downloading…'; }
+    const result = await WX.gazetteer.download('places');
+    if (!live()) return;
+    if (!result.ok) {
+      hideIndexBtn();
+      status(result.capBlocked
+        ? 'data cap reached — the places index download is unavailable until it resets'
+        : !WX.gazetteer.available()
+          ? 'town names need the app served (run.cmd or serve.py), not opened as a file'
+          : 'download failed (' + (result.error || 'unknown error') + ')');
+      if (WX.gazetteer.available() && !result.capBlocked) showIndexBtn();
+      return;
     }
-    return count;
+    hideIndexBtn();
+    renderFromIndex();
   }
 
   /* ---------- public ---------- */
@@ -779,19 +722,16 @@
 
     setLabelsEnabled(on) {
       labelsEnabled = on;
-      if (!on) labelsPausedByCap = false;
       $('labelsToggle').checked = on;
       WX.store.set('townLabels', on);
-      if (on) {
-        labelsPausedByCap = !!(WX.data && WX.data.capHit);
-        labelsLastFetch = 0;
-        if (labelsPausedByCap) status('town names paused by data cap'); else fetchLabels();
-      }
-      else { clearTimeout(labelsDebounce); cancelLabelRequest(); clearLabels(); status(''); }
+      if (on) scheduleLabels(0);
+      else { cancelLabelWait(); clearLabels(); hideIndexBtn(); status(''); }
     },
 
     initUI() {
       $('labelsToggle').onchange = e => WX.mapview.setLabelsEnabled(e.target.checked);
+      const labelsIndexBtn = $('labelsIndexBtn');
+      if (labelsIndexBtn) labelsIndexBtn.onclick = () => downloadPlacesIndex();
       const basemapToggle = $('basemapToggle');
       if (basemapToggle) {
         basemapToggle.checked = basemapEnabled;
@@ -805,24 +745,12 @@
       if (gateZoomBtn) gateZoomBtn.onclick = () => WX.mapview.zoomBy(1);
 
       WX.on('alerts', drawWarnings);
-      WX.on('data:cap', () => {
-        // The basemap is the most expensive source here, so it pauses first and
-        // unconditionally — it used to be the only one that ignored the cap.
-        reconcileBasemap();
-        if (!labelsEnabled) return;
-        labelsPausedByCap = true;
-        clearTimeout(labelsDebounce);
-        cancelLabelRequest();
-        status('town names paused by data cap');
-      });
-      WX.on('data:uncap', () => {
-        reconcileBasemap();
-        if (!labelsEnabled || !labelsPausedByCap) return;
-        labelsPausedByCap = false;
-        labelsLastFetch = 0;
-        status('resuming town names…');
-        scheduleLabels(0);
-      });
+      // Town labels no longer spend on their own here — they read an index
+      // already on disk — so the data cap only ever gates the one-time
+      // download itself (WX.gazetteer.download() checks WX.data.capHit).
+      // The basemap is still the most expensive source and pauses here.
+      WX.on('data:cap', () => { reconcileBasemap(); });
+      WX.on('data:uncap', () => { reconcileBasemap(); });
 
       // Core restores the persisted usage/cap before this event. Creating the
       // map any earlier could auto-load a basemap for a session that is already
@@ -860,6 +788,5 @@
   WX.test = WX.test || {};
   WX.test.ringsFromGeometry = ringsFromGeometry;
   WX.test.scheduleLabels = scheduleLabels;
-  WX.test.labelsMaySpend = labelsMaySpend;
 
 })(window.WX);

@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """build-gazetteer.py — build data/gazetteer-*.txt from US Census Bureau
-Gazetteer place/ZCTA source files.
+Gazetteer place/ZCTA source files, plus an optional Census Population
+Estimates Program (PEP) population join for places.
 
 WX-SCOPE ships a local city/ZIP search index so search works without a
-Nominatim proxy (issue #21). This script turns the Census Bureau's yearly
-Gazetteer files into two small, deterministic, commit-ready text files. It
-has no dependencies beyond the Python 3 standard library.
+Nominatim proxy (issue #21), and mapview.js's offline town labels (issue #19)
+read the same places file's population column instead of paying Overpass for
+one on every view. This script has no dependencies beyond the Python 3
+standard library.
 
 Source files (not committed; download once per refresh):
   https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip
   https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_zcta_national.zip
+  https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/cities/totals/sub-est2024.csv
+    (PEP city/town population estimates; optional third argument — without it,
+    every place's `pop` column is written empty, as if it had no estimate.)
 
 Usage:
   python3 scripts/build-gazetteer.py /path/to/2024_Gaz_place_national.zip \\
-                                      /path/to/2024_Gaz_zcta_national.zip
+                                      /path/to/2024_Gaz_zcta_national.zip \\
+                                      [/path/to/sub-est2024.csv]
 
 Writes:
   data/gazetteer-places-2024.txt
@@ -86,7 +92,43 @@ def to_e3(value):
     return int(round(float(value) * 1000))
 
 
-def build_places(zip_path):
+def read_pep_population(csv_path):
+    """Return {GEOID: pop} from a Census PEP sub-county/place estimates CSV
+    (sub-est20YY.csv), GEOID = STATE(2) + PLACE(5) to match the Gazetteer.
+
+    Only SUMLEV 162 (incorporated place) rows are used. 170/172 (consolidated
+    city and its "balance") are deliberately skipped: joining them in requires
+    deciding, place by place, whether the consolidated-city total or the
+    balance-only total is the right match for that Gazetteer place row, and
+    getting that wrong silently mislabels a population rather than just
+    leaving it blank. A place with no SUMLEV 162 row (most CDPs, which the PEP
+    program does not estimate) gets no population here and is written with an
+    empty `pop` column, not a guess.
+    """
+    pop_by_geoid = {}
+    with open(csv_path, encoding='latin-1', newline='') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if row.get('SUMLEV') != '162':
+                continue
+            geoid = (row.get('STATE') or '').strip() + (row.get('PLACE') or '').strip()
+            if len(geoid) != 7:
+                continue
+            raw_pop = (row.get('POPESTIMATE2024') or '').strip()
+            if not raw_pop:
+                continue
+            try:
+                pop = int(raw_pop)
+            except ValueError:
+                continue
+            # Dedupe by STATE+PLACE: keep the first row seen for a GEOID
+            # rather than silently overwrite with a later duplicate.
+            pop_by_geoid.setdefault(geoid, pop)
+    return pop_by_geoid
+
+
+def build_places(zip_path, pop_by_geoid=None):
+    pop_by_geoid = pop_by_geoid or {}
     rows = read_rows(zip_path, PLACE_COLUMNS)
     out = []
     for row in rows:
@@ -94,7 +136,8 @@ def build_places(zip_path):
         usps = row['USPS']
         lat_e3 = to_e3(row['INTPTLAT'])
         lon_e3 = to_e3(row['INTPTLONG'])
-        out.append((usps, name, lat_e3, lon_e3))
+        pop = pop_by_geoid.get(row['GEOID'])
+        out.append((usps, name, lat_e3, lon_e3, pop))
     out.sort(key=lambda r: (r[0], r[1]))
     return out
 
@@ -113,9 +156,12 @@ def build_zips(zip_path):
 
 def write_places(path, rows):
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('# US Census Bureau 2024 Gazetteer (public domain): places\n')
-        for usps, name, lat_e3, lon_e3 in rows:
-            f.write('%s\t%s\t%d\t%d\n' % (name, usps, lat_e3, lon_e3))
+        f.write('# US Census Bureau 2024 Gazetteer (public domain): places; '
+                 'pop is the 2024 Population Estimates Program (PEP) estimate, '
+                 'empty when the Bureau does not estimate one (mainly CDPs)\n')
+        for usps, name, lat_e3, lon_e3, pop in rows:
+            f.write('%s\t%s\t%d\t%d\t%s\n' % (name, usps, lat_e3, lon_e3,
+                                               '' if pop is None else pop))
 
 
 def write_zips(path, rows):
@@ -126,14 +172,18 @@ def write_zips(path, rows):
 
 
 def main(argv):
-    if len(argv) != 3:
-        sys.stderr.write('usage: build-gazetteer.py <places.zip> <zcta.zip>\n')
+    if len(argv) not in (3, 4):
+        sys.stderr.write('usage: build-gazetteer.py <places.zip> <zcta.zip> [sub-est20YY.csv]\n')
         return 2
     places_zip, zcta_zip = argv[1], argv[2]
+    pop_csv = argv[3] if len(argv) == 4 else None
 
-    places = build_places(places_zip)
+    pop_by_geoid = read_pep_population(pop_csv) if pop_csv else {}
+    places = build_places(places_zip, pop_by_geoid)
     write_places('data/gazetteer-places-2024.txt', places)
-    print('wrote data/gazetteer-places-2024.txt (%d places)' % len(places))
+    with_pop = sum(1 for r in places if r[4] is not None)
+    print('wrote data/gazetteer-places-2024.txt (%d places, %d with a population)' %
+          (len(places), with_pop))
 
     zips = build_zips(zcta_zip)
     write_zips('data/gazetteer-zips-2024.txt', zips)
