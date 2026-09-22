@@ -41,6 +41,7 @@ The focused harnesses are the ones to extend rather than duplicate:
 | `tests/conditions-metadata.test.js` | Cached grid-point validation, observation source clock, and bounded metadata remaps for observation/forecast/hourly. |
 | `tests/conditions-regressions.test.js` | Failed/empty/malformed observation and period model clearing, summary provenance, periodic age repaint and metadata identity. |
 | `tests/conditions-state-ownership.test.js` | A→B→A lifetime generations, manual/automatic refresh ownership, station-remap races in both directions, and the announcements that follow a completed, failed or abandoned press. |
+| `tests/mapgl.test.js` | The `js/mapgl.js` adapter itself: the Leaflet-shaped `window.L` surface, the zoom offset, the `wxtile://` protocol handler's per-tile events and hold queue, and that MapLibre `resize()` events are not relayed as moves. |
 | `tests/mapview-safety.test.js` | Alert-polygon structural validation, offline places-index town labels (#19: no per-view fetch, zoom gate, download prompt/press/cap-refusal, bounds+population filtering, already-loaded index skips the prompt), plus the exact MapLibre offset/512px quote, settled-view event, persistent wide/cap/off/failure states, priced authorization and low-data switch (§5.10). |
 | `tests/radar-freshness.test.js` | Metadata classification (404 vs 500 vs timeout vs bad JSON), probe count during an outage, source-clock freshness, transactional switching. |
 | `tests/radar-lifecycle.test.js` | Opening/location/site/view ownership and visible tile success/error admission for composite and site products. |
@@ -71,7 +72,7 @@ neither. GitHub Actions does not run these suites.
 
 | File | Covers |
 | --- | --- |
-| `tests/ux-browser.test.js` | Every provider request fulfilled by a fixture. Onboarding, the summary dialog, saved places, alert context and failure recovery, forecast/hourly visibility, layer status/parity/history, the J01–J04 status and Escape fixes, and restored layouts from 1280×720 down to 320×256. Writes screenshots and `report.json` to `.work-backlog/ux-browser/`. |
+| `tests/ux-browser.test.js` | Every provider request fulfilled by a fixture — the tile fixture must be a **valid, decodable PNG**: weather tiles are fetched by `js/mapgl.js`'s `wxtile://` handler and decoded with `createImageBitmap`, which rejects a malformed image outright where an `<img>` tag used to tolerate it. Onboarding, the summary dialog, saved places, alert context and failure recovery, forecast/hourly visibility, layer status/parity/history, the J01–J04 status and Escape fixes, and restored layouts from 1280×720 down to 320×256. Writes screenshots and `report.json` to `.work-backlog/ux-browser/`. |
 | `tests/accounting-browser.test.js` | Two real tabs and a real service worker against the local server only: shared usage/cap/clear events, rollover, and one offline install billed once and reloaded offline. |
 
 The in-app preview pane cannot register the service worker ("an unknown
@@ -93,10 +94,13 @@ Useful patterns:
 
 ```js
 const m = WX.mapview.map; let refl = 0, site = 0;
-for (const k in m._layers) { const l = m._layers[k]; if (!l._url) continue;
+for (const l of m._layers) { if (!l._url) continue;
   if (l._url.includes('rainviewer') && l.options.opacity > 0) refl++;
   if (l._url.includes('mesonet')  && l.options.opacity > 0) site++; }
 ```
+
+(`m._layers` is a `Set` on the `js/mapgl.js` adapter, not the object Leaflet
+used to keep — iterate it directly, not with `for...in`.)
 
 **Force a race** — start one action, wait ~80 ms, start the conflicting one:
 

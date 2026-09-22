@@ -41,33 +41,18 @@ After that one explicit copy, launches use the local shell and only weather data
 needs the network. If a new version takes over before you have saved its shell,
 the previous complete copy still answers navigation while you are offline.
 
-**With no server at all.** `index.html` opens straight off the filesystem.
-Nothing is fetched from a CDN — Leaflet, MapLibre GL and the Leaflet-MapLibre
-binding are vendored in `vendor/` — which is why the JS is plain scripts rather
-than ES modules: browsers refuse to load modules over `file://`, and being able
-to copy the folder onto a machine and just open it is worth more than the syntax.
-
-Four caveats in that mode. Installation and the offline shell cache are
-unavailable, because service workers need a secure context (the code checks and
-skips it). Direct public Nominatim place search and naming are intentionally
-disabled in every mode: a browser cannot enforce the service's aggregate rate
-limit or identify the whole deployment. Type coordinates, use GPS/map picking,
-or explicitly configure an identifying, caching, globally rate-limited HTTPS
-proxy. A served build requires that proxy at a same-origin, non-root path;
-`file://` may use an explicit HTTPS proxy URL. Weather APIs still use their
-direct CORS endpoints. The offline city/ZIP index (below) also needs a real
-server for its one-time download, so `file://` search is limited to street
-addresses through a configured proxy, same as before.
-Town names read the offline Census places index (below), which needs a real
-server for its one-time download the same as city/ZIP search, so they are
-unavailable from `file://` too.
-The OpenFreeMap basemap needs MapLibre's blob-backed worker, which some browsers
-block from a `file://` document; the map then shows an unavailable notice, and
-radar, alerts and conditions still work without it. (Chromium 153 did render it
-from `file://` in the 2026-09-10 check, so test the browser you actually use.)
-The situation summary always opens as selectable text; its Copy button falls
-back to the old `execCommand` path there, since `navigator.clipboard` also wants
-a secure context, and Save text needs no clipboard at all.
+**Double-clicking `index.html` (`file://`) is not supported.** It used to be
+the point — no server, no install, just a folder you could copy and open — but
+that required Leaflet as a renderer that survived a blocked MapLibre worker
+under `file://`. The owner decided that support was no longer worth carrying
+(#22), Leaflet and the Leaflet-MapLibre binding are gone, and the map is now
+one MapLibre GL instance behind a Leaflet-shaped adapter, `js/mapgl.js`, which
+also needs `serve.py`'s response CSP for the `wxtile://` weather-tile protocol
+handler it registers. Launch with `run.cmd` or `python serve.py <port>` — see
+above. Nothing here is fetched from a CDN — MapLibre GL is vendored in
+`vendor/` — which is why the JS stays plain scripts rather than ES modules: not
+because `file://` forces it any more, but because the no-build-step,
+one-folder-of-scripts convention is still the point.
 
 ## Layout
 
@@ -75,13 +60,14 @@ a secure context, and Save text needs no clipboard at all.
 | --- | --- |
 | `index.html` | Markup only. No inline styles or scripts. |
 | `css/wx.css` | All styling. |
+| `js/mapgl.js` | Defines `window.L` — the slice of the Leaflet API the other map-facing modules call — on a single MapLibre GL instance. Fetches weather raster tiles itself via a `wxtile://` protocol handler for per-tile events and charging. |
 | `js/core.js` | `$`, event bus, shared state, localStorage, time-zone formatting, fetch wrappers, data meter, pollers, shared geometry, local sunrise/sunset. |
 | `js/nexrad.js` | WSR-88D site table and nearest-site lookup. |
 | `js/gazetteer.js` | Offline city/ZIP search index and town-label population lookup (US Census Bureau 2024 Gazetteer), a priced one-time download shared by search and town labels; parsing and search only, no UI. |
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
-| `js/mapview.js` | Leaflet map lifecycle, NWS warning polygons, storm-motion annotation, OSM town labels. |
+| `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, OSM town labels. |
 | `js/radar.js` | Radar products, history scrubbing, staleness, storm motion, auto-poll, cost estimates, and the verified GIBS source adapter. |
 | `js/goes.js` | Independent, opt-in GOES cloud overlay lifecycle, controls, opacity, status, and pricing. |
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
@@ -89,7 +75,7 @@ a secure context, and Save text needs no clipboard at all.
 | `selftest.html`, `tests/` | Deterministic browser checks plus Node/Python lifecycle, service-worker, accounting, radar, satellite/solar, and server-hardening regressions. No upstream requests. |
 | `run.cmd` | Double-click launcher: serves the folder and opens a browser. |
 | `manifest.webmanifest`, `icons/` | Install metadata and app icons. |
-| `vendor/` | Leaflet 1.9.4 (BSD-2-Clause), MapLibre GL 5.24.0 (BSD-3-Clause), and Leaflet-MapLibre binding 0.1.3 (ISC), with retained licence files. |
+| `vendor/` | MapLibre GL 5.24.0 (BSD-3-Clause), with retained licence file. Leaflet and the Leaflet-MapLibre binding were removed in #22. |
 
 Scripts load in dependency order via `defer` and hang off a single `window.WX`.
 Modules talk to each other through `WX.on` / `WX.emit` rather than reaching into
@@ -387,7 +373,7 @@ The catch, and the reason this isn't just "preload everything": a tile layer
 that's on the map still requests tiles when the view moves, even at zero
 opacity. Thirteen cached frames would mean thirteen frames' worth of traffic
 every time you pan. So `map:viewchange` fires on `movestart`/`zoomstart` —
-before Leaflet asks anyone for tiles — and drops every cached frame but the one
+before the map asks anyone for tiles — and drops every cached frame but the one
 on screen. Panning costs one frame, not thirteen, and the timeline's cost
 readout goes back to telling you what refilling the loop would cost.
 
@@ -430,16 +416,16 @@ rendered images and reporting a number nobody could stand behind.
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Direct browser responses currently lack a readable source clock, so the app refuses imagery rather than trust the device clock. |
 | Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
-| Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The Leaflet/MapLibre adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
+| Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The `js/mapgl.js` adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
 | Town names | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Opt-in, zoom ≥ 11 only. Reads the same offline places index as city/ZIP search below — a synchronous local lookup, no network per pan/zoom. If the index isn't downloaded yet, a Download button shows its exact size before fetching anything. |
 | Place search / naming | Configured Nominatim proxy | ~0.5 KB search / ~1 KB reverse. Explicit, cached, one 1.2 s in-document queue; reverse sends precise coordinates. Direct public Nominatim traffic is always disabled. |
-| City/ZIP search (no proxy needed) | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Two independent one-time downloads, priced and confirmed before either fetches: `data/gazetteer-places-2024.txt` (places + population, ≈932.8 KB) and `data/gazetteer-zips-2024.txt` (ZIP code areas, ≈633.5 KB). Kept in Cache Storage after the first download so it never re-fetches, and is shared with town names above; `file://` cannot use it (needs `run.cmd`/`serve.py`). Street addresses still need a configured Nominatim proxy. Refresh yearly with `scripts/build-gazetteer.py`. |
+| City/ZIP search (no proxy needed) | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Two independent one-time downloads, priced and confirmed before either fetches: `data/gazetteer-places-2024.txt` (places + population, ≈932.8 KB) and `data/gazetteer-zips-2024.txt` (ZIP code areas, ≈633.5 KB). Kept in Cache Storage after the first download so it never re-fetches, and is shared with town names above. Needs `run.cmd`/`serve.py` — `file://` is unsupported (#22). Street addresses still need a configured Nominatim proxy. Refresh yearly with `scripts/build-gazetteer.py`. |
 
 ### Provider and distribution limits
 
 The map carries always-visible linked attribution for OpenFreeMap, OpenMapTiles,
-OpenStreetMap/ODbL, RainViewer, IEM/NWS and NASA GIBS/NOAA GOES. The vendored Leaflet, MapLibre GL and
-Leaflet-MapLibre binding licenses are retained under `vendor/`.
+OpenStreetMap/ODbL, RainViewer, IEM/NWS and NASA GIBS/NOAA GOES. The vendored MapLibre GL
+license is retained under `vendor/` (Leaflet and the Leaflet-MapLibre binding were removed in #22).
 
 The project is intentionally personal, educational and low-volume, matching the
 free RainViewer API's stated scope, and carries its required visible linked
@@ -454,8 +440,9 @@ in the served app's developer console. A deployment may instead define
 `window.WX_NOMINATIM_ENDPOINT` in a same-origin external configuration script.
 The shipped CSP intentionally rejects configured
 cross-origin proxy hosts; `serve.py` already permits same-origin paths via
-`connect-src 'self'`. Under `file://`, an explicit identifying HTTPS proxy URL
-is allowed because there is no same-origin server path. The proxy operator—not
+`connect-src 'self'`. (Before #22, an unsupported `file://` document could use
+an explicit identifying HTTPS proxy URL instead, having no same-origin server
+path; that mode is gone.) The proxy operator—not
 the browser app—must provide upstream identification, shared throttling and
 repeat caching.
 
@@ -613,9 +600,10 @@ places:
    price. The refused state has its own patterned surface and explanation, so a
    zero-network choice cannot be mistaken for a failed black renderer.
 
-   The renderer uses 512px vector tiles and the Leaflet binding drives MapLibre
-   at `Leaflet zoom - 1`: displayed z4 fetches broad source-z3 tiles, displayed
-   z8 fetches source z7, and source-z8 overzoom begins after displayed z9. The
+   The renderer uses 512px vector tiles and the `js/mapgl.js` adapter drives
+   MapLibre at `displayed zoom - 1`: displayed z4 fetches broad source-z3
+   tiles, displayed z8 fetches source z7, and source-z8 overzoom begins after
+   displayed z9. The
    quote, DATA panel and meter all use that same contract. Re-sampling the live
    2026-08-23 planet build on 2026-08-26 found 115–536 KB source-z3 tiles across
    cities and ocean, so a flat z8 average materially undercounted the broadest
@@ -845,7 +833,8 @@ service that owns a push subscription, not a rewrite of this.
 - **Charging failed tiles honestly.** Resource Timing cannot see an HTTP status,
   so a 404 tile is metered as a whole tile from any source. The satellite walk
   back sidesteps it with HEADs, but during an outage the meter still overstates
-  what an all-erroring layer cost. Leaflet knows which tiles failed; the
-  occurrence ledger would need to accept that as evidence.
+  what an all-erroring layer cost. The `js/mapgl.js` adapter knows which tiles
+  failed (per-tile `tileerror`); the occurrence ledger would need to accept
+  that as evidence.
 Deliberately not done: a velocity loop (the source publishes no history — see
 the third IEM trap), a bundler, and any phone layout.

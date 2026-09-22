@@ -6,6 +6,11 @@
 python serve.py 8777          # from inside wx-scope/, or just double-click run.cmd
 ```
 
+Double-clicking `index.html` (`file://`) is no longer supported (#22): the map
+is one MapLibre instance behind `js/mapgl.js` with no Leaflet fallback, and it
+needs the response CSP that only `serve.py` supplies. Launch with `run.cmd` or
+`python serve.py <port>`.
+
 Use `serve.py`, **not** `python -m http.server`. It supplies
 `Cache-Control: no-cache`, the production CSP, and a content-derived SHA-256
 `ETag`. `If-None-Match` is authoritative, so a file changed twice within one

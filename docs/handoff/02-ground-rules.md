@@ -6,17 +6,19 @@ These are not preferences. Changing any of them changes what the app *is*.
 
 - **No build step, no framework, no bundler.** Plain `<script defer>` files in
   dependency order, each an IIFE hanging off `window.WX`.
-- **Not ES modules.** Browsers refuse `type="module"` over `file://`, and the
-  app must open by double-clicking `index.html` with no server. If you find
-  yourself wanting `import`, you are about to break that. (`selftest.html`
-  checks this mechanically, along with "no CDN".)
-- **`file://` must keep weather features even without the vector basemap.**
-  Some browsers block MapLibre's blob-backed worker when the document itself is
-  `file://`; `mapview.js` catches that failure and explains that the OpenFreeMap
-  basemap is unavailable, and radar, alerts and conditions continue to work.
-  (Chromium 153 rendered the basemap from `file://` in the 2026-09-10 check, so
-  do not assume either outcome.) Test both the served full-map path and the
-  double-click path.
+- **Not ES modules — still, by convention, not by necessity.** Until #22 the
+  reason was that browsers refuse `type="module"` over `file://` and the app
+  had to open by double-clicking `index.html` with no server. The owner
+  decided double-click `file://` support is no longer required (#22 dropped
+  it, along with Leaflet, the only renderer that survived a blocked MapLibre
+  worker under `file://`); the app now must be launched with `run.cmd` or
+  `python serve.py <port>`, so `import` would technically work. Don't
+  introduce it anyway — the plain-script IIFE convention is what the rest of
+  this section, and `selftest.html`'s "no CDN" check, assume.
+- **`file://` is unsupported.** Launch with `run.cmd` or `serve.py`. The map
+  is one MapLibre instance behind `js/mapgl.js` with no Leaflet fallback, and
+  `serve.py`'s response CSP is what the `wxtile://` weather-tile protocol
+  handler (§5.10) relies on.
 - **No CDN.** Everything needed to run is in the folder.
 - **`package.json` is dev/test tooling only.** It pins `playwright` for the
   browser test suites and provides `npm test`/`npm run test:browser`. The

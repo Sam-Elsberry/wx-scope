@@ -424,14 +424,19 @@ now applies it to the raster weather layers, with three things worth keeping:
   see the other's quote, so the arbitration lives outside both. Each registers a
   label, a quote and the layers that would spend; neither learns how the hold
   works.
-- **A Leaflet raster layer is held, not destroyed.** The basemap has to be torn
-  down because MapLibre requests tiles *during* the move. Leaflet layers with
-  `updateWhenIdle` request at the end of it, and D11 in
-  `tests/radar-lifecycle.test.js` pins that a view change must not hide the
-  verified current frame — so the gate suppresses `GridLayer._update` instead.
-  It must suppress `_pruneTiles` with it: a prune retains only neighbours of
-  tiles at the current tile zoom, and a suppressed update leaves none, so an
-  allowed prune drops every retained tile and blanks the layer.
+- **A weather raster layer is held, not destroyed.** The basemap has to be
+  torn down because MapLibre requests its vector tiles *during* the move.
+  Weather rasters are different: `js/mapgl.js` fetches their tiles itself via
+  a `wxtile://` protocol handler, and a held layer's new requests wait in a
+  queue instead of going out (`holdTiles()`/`releaseTiles()`), while the tiles
+  already on screen stay usable — MapLibre keeps drawing loaded parent/child
+  tiles in place of ones still loading. D11 in `tests/radar-lifecycle.test.js`
+  pins that a view change must not hide the verified current frame. (Before
+  #22 this was Leaflet: the gate suppressed `GridLayer._update`, and
+  `_pruneTiles` with it, because a prune retains only neighbours of tiles at
+  the current tile zoom and a suppressed update leaves none — an allowed
+  prune would have dropped every retained tile and blanked the layer. Neither
+  exists in the MapLibre-only renderer.)
 - **Retention is not a promise of a picture.** One zoom-out level leaves the old
   tiles covering a quarter of the window; four levels leave a speck. The gate
   copy therefore says only that nothing has been loaded for the new view. Saying
@@ -454,11 +459,13 @@ what gets bought is what was quoted — radar rebuilds its frame at 256px and th
 held 512px layer is gone before the release reaches it.
 
 The cost is a cliff, not a slope, and the adapter has a non-obvious camera
-contract: leaflet-maplibre-gl renders its 512px world at **Leaflet zoom - 1**.
-Leaflet z4 therefore fetches source z3, z8 fetches source z7, and source-z8
-overzoom begins after Leaflet z9. The old model counted 256px screen tiles at
-the displayed zoom and used one z8 weight for every request. It both mispriced
-the wide gate and undercounted the meter exactly where tiles are broadest.
+contract: `js/mapgl.js` renders MapLibre's 512px world at **displayed zoom -
+1** (`ZOOM_OFFSET`), with every raster source declared at `tileSize` 256 so
+the requested z/x/y still matches what Leaflet would have fetched. Displayed
+z4 therefore fetches source z3, z8 fetches source z7, and source-z8 overzoom
+begins after displayed z9. The old model (256px screen tiles at the displayed
+zoom, one z8 weight for every request) both mispriced the wide gate and
+undercounted the meter exactly where tiles are broadest.
 
 Re-sampled 2026-08-26 with browser compression against the live 2026-08-23
 planet build across NYC, Seattle, Oklahoma City, open Pacific and open Atlantic:
@@ -484,7 +491,7 @@ either buys a cheap view back silently or offers an expensive one at a quoted
 price. A refused/capped/off/unavailable view gets a faint zero-network grid, a
 persistent explanation on the map, an accessible announcement, and an explicit
 `paused`/`off`/`unavailable` state in Layers. It must never collapse to the
-near-black Leaflet background while the Street map switch still looks simply
+near-black map background while the Street map switch still looks simply
 on. Four consequences worth keeping:
 
 - **Dropping has to happen at `movestart`, not `moveend`.** MapLibre follows the
