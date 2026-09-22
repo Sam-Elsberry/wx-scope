@@ -106,6 +106,9 @@ class FakeMap {
     const list = this._onceHandlers.get('style.load') || [];
     this._onceHandlers.set('style.load', []);
     for (const cb of list) cb({});
+    // mapgl.js listens with on(): style.load fires again after a WebGL
+    // context restore re-applies the style.
+    for (const h of (this._handlers.get('style.load') || [])) h.fn({});
   }
   on(type, a, b) {
     const h = handlerKey(a, b);
@@ -224,6 +227,10 @@ const WX = {
  * Load mapgl.js
  * ---------------------------------------------------------------------- */
 
+// Resource Timing entries the handler may consult for an affirmative cache hit.
+const perfEntries = [];
+const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
 const windowObject = { maplibregl, WX };
 windowObject.window = windowObject;
 
@@ -237,6 +244,9 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'mapgl.js'),
   AbortController: AbortController,
   setTimeout: setTimeout,
   clearTimeout: clearTimeout,
+  atob: atob,
+  Uint8Array: Uint8Array,
+  performance: { getEntriesByName: url => perfEntries.filter(e => e.name === url) },
   Promise: Promise,
   Math: Math,
   Number: Number,
@@ -335,6 +345,7 @@ let map2, gl2, tilesLayerId, satLayerId;
   const before = fetchCalls.length;
   const ac = new AbortController();
   const result = await protocolFn({ url: 'wxtile://' + tilesLayerId + '/7/29/50' }, ac);
+  await tick();   // `load` settles on a later task (one cycle per MapLibre batch)
 
   eq(fetchCalls.length, before + 1, 'the protocol handler did not fetch the real tile URL');
   eq(fetchCalls[before].url, 'https://example.test/7/29/50.png',
@@ -360,8 +371,9 @@ let map2, gl2, tilesLayerId, satLayerId;
 {
   const layer = L.__t2.layer;
 
-  // 4a. HTTP 404: still charged (the error page crossed the wire), still
-  // rejects, fires tileerror and never tileload.
+  // 4a. HTTP 404: still charged (the error page crossed the wire), fires
+  // tileerror and never tileload, and resolves with a transparent tile rather
+  // than an error: an errored tile makes MapLibre fetch its parent instead.
   {
     const events = [];
     layer.on('tileload', () => events.push('tileload'));
@@ -372,10 +384,10 @@ let map2, gl2, tilesLayerId, satLayerId;
       arrayBuffer: () => Promise.reject(new Error('should not be read on a 404'))
     });
     const before = wxCalls.record.length;
-    let threw = null;
-    try { await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/1/1' }, new AbortController()); }
+    let threw = null, result = null;
+    try { result = await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/1/1' }, new AbortController()); }
     catch (e) { threw = e; }
-    ok(threw, 'a 404 tile did not reject the protocol promise');
+    ok(!threw && result && result.data, 'a 404 tile was handed to MapLibre as an error, not a transparent tile');
     deepEq(events, ['tileerror'], 'a 404 tile fired tileload, or did not fire tileerror');
     eq(wxCalls.record.length, before + 1, 'a 404 tile was not charged exactly once');
   }
@@ -391,11 +403,46 @@ let map2, gl2, tilesLayerId, satLayerId;
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
     });
     createImageBitmapImpl = () => Promise.reject(new Error('corrupt image'));
-    let threw = null;
-    try { await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/1/2' }, new AbortController()); }
+    let threw = null, result = null;
+    try { result = await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/1/2' }, new AbortController()); }
     catch (e) { threw = e; }
-    ok(threw, 'an undecodable tile did not reject the protocol promise');
+    ok(!threw && result && result.data, 'an undecodable tile was handed to MapLibre as an error, not a transparent tile');
     deepEq(events, ['tileerror'], 'an undecodable tile fired tileload, or did not fire tileerror');
+  }
+
+  // 4c. A cycle whose only tiles were aborted has no outcome, so it must not
+  // close with `load` (radar would read zero successes as a failed layer).
+  {
+    await tick();
+    const events = [];
+    layer.on('load', () => events.push('load'));
+    const ac = new AbortController();
+    fetchImpl = (url, init) => new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+    const pending = protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/2/2' }, ac).catch(e => e);
+    await tick();
+    ac.abort();
+    const outcome = await pending;
+    await tick();
+    eq(outcome && outcome.name, 'AbortError', 'an aborted tile did not reject as an abort');
+    deepEq(events, [], 'a cycle of only aborted tiles fired load');
+  }
+
+  // 4d. The browser's affirmative "served from cache" report makes a tile free.
+  {
+    createImageBitmapImpl = () => Promise.resolve({ ok: true });
+    fetchImpl = () => Promise.resolve({
+      ok: true, status: 200,
+      headers: { get: (name) => name === 'content-length' ? '5000' : null },
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(8))
+    });
+    perfEntries.push({ name: 'https://example.test/8/3/3.png', deliveryType: 'cache' });
+    const before = wxCalls.record.length;
+    await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/3/3' }, new AbortController());
+    const rec = wxCalls.record[before];
+    ok(rec && rec.bytes === 0, 'a tile the browser served from cache was charged its Content-Length');
+    await tick();
   }
 
   // restore a working fetch/decode pair for later sections
@@ -474,6 +521,21 @@ let map2, gl2, tilesLayerId, satLayerId;
 
   map2.invalidateSize();
   eq(moves.length, 1, 'invalidateSize (a tagged resize) reached the moveend listener, and would trigger a basemap re-download (see mapgl.js header, point 1)');
+
+  // MapLibre's own resize observer would call resize() untagged; it must be off.
+  eq(gl2.options.trackResize, false, 'MapLibre trackResize was left on; its untagged resize() reads as a gesture');
+
+  // A WebGL context restore rebuilds every source. It is relayed as a view
+  // change (movestart now, moveend once the style is back) so the §5.10 gate
+  // and the basemap rule price it like any gesture.
+  const starts = [];
+  map2.on('movestart', () => starts.push('movestart'));
+  gl2.fire('webglcontextlost', {});
+  gl2.fire('webglcontextrestored', {});
+  eq(starts.length, 1, 'a WebGL context restore was not relayed as movestart');
+  eq(moves.length, 1, 'moveend was relayed before the restored style loaded');
+  gl2.fireStyleLoad();
+  eq(moves.length, 2, 'moveend was not relayed once the restored style loaded');
 }
 
 /* ---------------------------------------------------------------------- *

@@ -146,18 +146,29 @@
       attributionControl: false, keyboard: false, boxZoom: false,
       dragRotate: false, pitchWithRotate: false, touchPitch: false,
       scrollZoom: false, fadeDuration: 0,
+      // MapLibre's own ResizeObserver calls resize() untagged, and resize()
+      // fires movestart/moveend. See _installResize.
+      trackResize: false,
       transformRequest: opts.transformRequest
     });
     const map = this._gl;
     if (map.touchZoomRotate && map.touchZoomRotate.disableRotation) map.touchZoomRotate.disableRotation();
-    map.once('style.load', () => {
+    this._restoring = false;
+    map.on('style.load', () => {
       this._styleReady = true;
       const queued = this._pending;
       this._pending = [];
       for (const fn of queued) { try { fn(); } catch (e) { setTimeout(() => { throw e; }); } }
+      if (this._restoring) {
+        this._restoring = false;
+        this.fire('moveend');
+        this.fire('zoomend');
+      }
     });
+    this._installContextLoss();
     this._installWheel();
     this._installSnap();
+    this._installResize();
   }
   evented(WXMap);
 
@@ -202,12 +213,46 @@
     // level once the gesture is over.
     _installSnap() {
       const map = this._gl;
-      map.on('zoomend', () => {
+      const snap = () => {
+        if (map.isMoving()) return;          // a later zoomend will settle it
         const z = map.getZoom() + ZOOM_OFFSET;
         const snapped = this._clampZoom(Math.round(z));
-        if (Math.abs(z - snapped) > 1e-6 && !map.isMoving()) {
-          map.jumpTo({ zoom: snapped - ZOOM_OFFSET });
-        }
+        if (Math.abs(z - snapped) > 1e-6) map.jumpTo({ zoom: snapped - ZOOM_OFFSET });
+      };
+      // Deferred: at zoomend itself a handler can still report isMoving().
+      map.on('zoomend', () => setTimeout(snap, 0));
+    },
+
+    /* A container resize is a layout change, not a view change. MapLibre's
+       built-in observer is off (trackResize: false) because its resize() fires
+       movestart/moveend untagged, which mapview.js and viewspend.js would read
+       as a gesture: drop and re-buy the basemap, hold the rasters, maybe gate.
+       This one calls the tagged invalidateSize(). */
+    _installResize() {
+      if (typeof ResizeObserver !== 'function' || !this._container) return;
+      let timer = null;
+      this._resizeObserver = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => this.invalidateSize(), 50);
+      });
+      this._resizeObserver.observe(this._container);
+    },
+
+    /* A lost WebGL context (GPU reset, sleep) is restored by MapLibre
+       re-applying the whole style, which rebuilds every source: each radar
+       frame, GOES and the basemap would download again with nobody asked. The
+       restore is therefore relayed as a view change — movestart now, so
+       viewspend holds the rasters and mapview drops the basemap before any
+       tile is requested, and moveend once the style is back, so the view is
+       priced and a cheap one bought back as after any gesture. While the
+       context is gone, source and layer changes queue as they do at startup. */
+    _installContextLoss() {
+      const map = this._gl;
+      map.on('webglcontextlost', () => { this._styleReady = false; });
+      map.on('webglcontextrestored', () => {
+        this._restoring = true;
+        this.fire('movestart');
+        this.fire('zoomstart');
       });
     },
 
@@ -303,6 +348,7 @@
     hasLayer(layer) { return this._layers.has(layer); },
 
     remove() {
+      if (this._resizeObserver) { try { this._resizeObserver.disconnect(); } catch (e) { /* gone */ } }
       for (const layer of Array.from(this._layers)) this.removeLayer(layer);
       try { this._gl.remove(); } catch (e) { /* already gone */ }
       return this;
@@ -314,6 +360,11 @@
     if (protocolAdded) return;
     const lib = gl();
     if (!lib || typeof lib.addProtocol !== 'function') throw new Error('MapLibre protocol API unavailable');
+    // MapLibre queues image requests behind a global limit of 16. A held
+    // layer's requests wait inside the handler and would occupy those slots,
+    // starving a layer created during the hold. The handler does its own
+    // fetching, and Leaflet's <img> tiles had no such queue, so lift it.
+    if (typeof lib.setMaxParallelImageRequests === 'function') lib.setMaxParallelImageRequests(1024);
     lib.addProtocol(PROTOCOL, (params, abortController) => {
       const m = /^wxtile:\/\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params && params.url || '');
       const layer = m && tileLayers.get(m[1]);
@@ -332,6 +383,9 @@
     this._held = false;
     this._waiters = [];
     this._inflight = 0;
+    this._cycleOpen = false;
+    this._cycleOutcomes = 0;
+    this._settleTimer = null;
     this._map = null;
   }
   evented(TileLayer);
@@ -414,47 +468,104 @@
       return this._url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
     },
 
+    /* Leaflet's contract, which radar.js and goes.js read: `loading` opens a
+       cycle, each tile ends in `tileload` or `tileerror`, and `load` closes
+       the cycle once nothing is in flight. A tile MapLibre aborts (it left
+       the view, or the move superseded it) is neither outcome, as in Leaflet,
+       and a cycle with no outcome at all does not close: an early `load` with
+       zero successes would read as an all-failed layer. */
+    _begin() {
+      this._inflight++;
+      if (!this._cycleOpen) {
+        this._cycleOpen = true;
+        this._cycleOutcomes = 0;
+        this.fire('loading');
+      }
+    },
+    _end() {
+      this._inflight--;
+      if (this._inflight !== 0) return;
+      clearTimeout(this._settleTimer);
+      // MapLibre can abort one batch and request the next in the same frame;
+      // settle on a later task so that is one cycle, not two.
+      this._settleTimer = setTimeout(() => {
+        if (this._inflight !== 0 || !this._cycleOpen || this._cycleOutcomes === 0) return;
+        this._cycleOpen = false;
+        this.fire('load');
+      }, 0);
+    },
+
     async _loadTile(z, x, y, signal) {
       await this._gate(signal);
       if (signal && signal.aborted) throw abortError();
       if (!this._map) throw abortError();
       const url = this._tileUrl(z, x, y);
-      this._inflight++;
-      if (this._inflight === 1) this.fire('loading');
+      this._begin();
       const WX = window.WX;
       const occurrence = WX && WX.beginTileOccurrence ? WX.beginTileOccurrence(url) : null;
+      let charged = false;
+      const charge = (len, cacheHit) => {
+        if (charged || !(WX && WX.recordTileTraffic)) return;
+        charged = true;
+        // Content-Length is CORS-safelisted and is the encoded size where the
+        // host sends one; otherwise the source's own average is charged,
+        // exactly as for an <img> tile. Only the browser's affirmative
+        // "served from cache" report makes a tile free.
+        WX.recordTileTraffic(url, cacheHit ? 0 : (Number.isFinite(len) && len > 0 ? len : 0), NaN,
+          occurrence, true, cacheHit === true ? true : undefined);
+      };
       try {
         const res = await fetch(url, { signal: signal, credentials: 'omit' });
-        // Charged once the server answers, success or not: an error page still
-        // crossed the wire. Content-Length is CORS-safelisted and is the
-        // encoded size where the host sends one; otherwise the source's own
-        // average weight is charged, exactly as for an <img> tile.
         let len = NaN;
         try { len = parseInt(res.headers.get('content-length'), 10); } catch (e) { len = NaN; }
-        if (WX && WX.recordTileTraffic) {
-          WX.recordTileTraffic(url, Number.isFinite(len) && len > 0 ? len : 0, NaN, occurrence, true);
-        }
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        // An error page still crossed the wire.
+        if (!res.ok) { charge(len, false); throw new Error('HTTP ' + res.status); }
         const bytes = await res.arrayBuffer();
+        charge(len, servedFromCache(url));
         // Decoded here, not by MapLibre, so an undecodable body is this
-        // layer's tileerror. Handed back raw, MapLibre's decode failure would
-        // arrive after `tileload` had already counted the tile as usable, and
-        // MapLibre would then request the tile's parent as a stand-in: a
-        // second paid tile for a failure the health check never saw.
+        // layer's tileerror rather than a tile `tileload` already counted.
         const data = typeof createImageBitmap === 'function'
           ? await createImageBitmap(new Blob([bytes]))
           : bytes;
+        this._cycleOutcomes++;
         this.fire('tileload', { url: url });
         return { data: data };
       } catch (e) {
-        if (!(signal && signal.aborted)) this.fire('tileerror', { url: url, error: e });
-        throw e;
+        if (signal && signal.aborted) throw e;
+        this._cycleOutcomes++;
+        this.fire('tileerror', { url: url, error: e });
+        // Never hand MapLibre an error. An errored ideal tile makes MapLibre
+        // request its parent as a stand-in, then the grandparent, down to the
+        // source's minzoom: paid tiles Leaflet never asked for, each opening a
+        // new tile cycle that would overwrite this failure. A transparent tile
+        // is what Leaflet showed for an error too.
+        return { data: await transparentTile() };
       } finally {
-        this._inflight--;
-        if (this._inflight === 0) this.fire('load');
+        this._end();
       }
     }
   });
+
+  function servedFromCache(url) {
+    try {
+      const entries = performance.getEntriesByName(url);
+      const last = entries[entries.length - 1];
+      return !!last && last.deliveryType === 'cache';
+    } catch (e) { return false; }
+  }
+
+  // A fresh bitmap each time: MapLibre may close() what it is handed.
+  async function transparentTile() {
+    if (typeof createImageBitmap === 'function' && typeof ImageData === 'function') {
+      try { return await createImageBitmap(new ImageData(1, 1)); } catch (e) { /* fall through */ }
+    }
+    // A 1x1 transparent PNG, for environments without ImageBitmap.
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
 
   /* ---------- DOM markers and tooltips ---------- */
   function rgba(color, alpha) {
