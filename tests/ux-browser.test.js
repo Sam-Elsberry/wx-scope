@@ -14,7 +14,9 @@ const output = path.resolve(__dirname, '../.work-backlog/ux-browser');
 fs.mkdirSync(output, { recursive: true });
 const candidates = [process.env.WX_BROWSER_BIN, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'];
 const executablePath = candidates.find(candidate => candidate && fs.existsSync(candidate));
-const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lxoAAAAASUVORK5CYII=', 'base64');
+// A valid 1x1 transparent RGBA PNG. Tiles are decoded with createImageBitmap
+// since #22, which rejects the slightly malformed pixel an <img> used to accept.
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=', 'base64');
 const results = [], screenshots = [];
 const now = Date.now(), epoch = Math.floor(now / 1000);
 const iso = delta => new Date(now + delta).toISOString();

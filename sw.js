@@ -7,7 +7,7 @@
 
    Bump SHELL_BUILD whenever a shell file changes. */
 
-const SHELL_BUILD = 48;
+const SHELL_BUILD = 49;
 const REGISTRATION_SCOPE = self.registration && self.registration.scope
   ? self.registration.scope : self.location.origin + '/';
 // Cache Storage is origin-global. Encoding the full registration scope keeps
@@ -31,6 +31,7 @@ const SHELL = [
   'index.html',
   'manifest.webmanifest',
   'css/wx.css',
+  'js/mapgl.js',
   'js/core.js',
   'js/nexrad.js',
   'js/gazetteer.js',
@@ -42,14 +43,9 @@ const SHELL = [
   'js/radar.js',
   'js/goes.js',
   'js/ui.js',
-  'vendor/leaflet.js',
-  'vendor/leaflet.css',
-  'vendor/leaflet-LICENSE.txt',
   'vendor/maplibre-gl.js',
   'vendor/maplibre-gl.css',
   'vendor/maplibre-gl-LICENSE.txt',
-  'vendor/leaflet-maplibre-gl.js',
-  'vendor/leaflet-maplibre-gl-LICENSE.txt',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',

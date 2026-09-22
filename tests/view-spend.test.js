@@ -52,12 +52,12 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'viewspend.j
   { window: windowObject, Math, Number, Object, Array, JSON, String, console },
   { filename: 'viewspend.js' });
 
-/* A Leaflet GridLayer stand-in that counts the two calls the hold suppresses. */
+/* A mapgl.js tile layer stand-in: records hold and release (#22). */
 function fakeLayer() {
   return {
-    updates: 0, prunes: 0,
-    _update() { this.updates++; },
-    _pruneTiles() { this.prunes++; }
+    held: false, holds: 0, releases: 0,
+    holdTiles() { this.held = true; this.holds++; },
+    releaseTiles() { this.held = false; this.releases++; }
   };
 }
 
@@ -106,32 +106,21 @@ const move = () => { WX.emit('map:viewchange'); WX.emit('map:viewsettled'); };
   WX.viewspend.setLimit(384);
   radarQuote = { expected: 45 * 1024, ceiling: 90 * 1024 };
   goesQuote = { expected: 55 * 1024, ceiling: 100 * 1024 };
-  const updatesBefore = radarLayer.updates;
   move();
   assert.strictEqual(gate().hidden, true, 'a cheap view interrupted ordinary panning');
   assert.strictEqual(WX.test.viewSpendHeld(), false, 'a cheap view left the layers held');
-  assert.strictEqual(radarLayer._wxSpendHeld, false, 'a cheap view left tile updates suppressed');
-  assert.ok(radarLayer.updates >= updatesBefore, 'the release did not leave the layer usable');
+  assert.strictEqual(radarLayer.held, false, 'a cheap view left tile requests queued');
 }
 
-/* ---- 3. an expensive view holds before Leaflet can ask for tiles ---- */
+/* ---- 3. an expensive view holds before the map can ask for tiles ---- */
 {
   radarQuote = { expected: 300 * 1024, ceiling: 600 * 1024, pending: 1024 * 1024 };
   goesQuote = { expected: 200 * 1024, ceiling: 400 * 1024 };
   WX.emit('map:viewchange');
   // The hold has to be in place on the *pre-move* event. By the settled event
-  // Leaflet has already had its chance to request the destination's tiles.
-  assert.strictEqual(radarLayer._wxSpendHeld, true, 'radar tiles were not held on the pre-move event');
-  assert.strictEqual(goesLayer._wxSpendHeld, true, 'GOES tiles were not held on the pre-move event');
-  const updates = radarLayer.updates;
-  const prunes = radarLayer.prunes;
-  radarLayer._update();
-  radarLayer._pruneTiles();
-  assert.strictEqual(radarLayer.updates, updates, 'a held layer still requested tiles');
-  // Pruning has to be suppressed with it: it retains only neighbours of tiles at
-  // the current tile zoom, and a suppressed update leaves none, so an allowed
-  // prune would drop every retained tile and blank the layer.
-  assert.strictEqual(radarLayer.prunes, prunes, 'a held layer pruned its retained tiles away');
+  // the map has already had its chance to request the destination's tiles.
+  assert.strictEqual(radarLayer.held, true, 'radar tiles were not held on the pre-move event');
+  assert.strictEqual(goesLayer.held, true, 'GOES tiles were not held on the pre-move event');
 
   WX.emit('map:viewsettled');
   assert.strictEqual(gate().hidden, false, 'an expensive view was not gated');
@@ -149,13 +138,13 @@ const move = () => { WX.emit('map:viewchange'); WX.emit('map:viewsettled'); };
 
 /* ---- 4. the offer is what authorizes the spend ---- */
 {
-  const updates = radarLayer.updates;
+  const releases = radarLayer.releases;
   element('viewSpendLoadBtn').onclick();
   assert.strictEqual(WX.test.viewSpendHeld(), false, 'accepting the price did not release the layers');
   assert.strictEqual(gate().hidden, true, 'the gate stayed up after the view was authorized');
-  // The suppressed update is replayed: the user asked for this view now, and the
-  // next Leaflet event might be minutes away.
-  assert.strictEqual(radarLayer.updates, updates + 1, 'the authorized view never requested its tiles');
+  // The queued requests go out now: the user asked for this view.
+  assert.strictEqual(radarLayer.releases, releases + 1, 'the authorized view never requested its tiles');
+  assert.strictEqual(radarLayer.held, false, 'the authorized view left its tile requests queued');
 }
 
 /* ---- 5. a gesture is not a manual action, so the cap refuses it outright ---- */

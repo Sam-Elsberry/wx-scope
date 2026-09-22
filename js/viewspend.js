@@ -15,32 +15,28 @@
 
    Why it holds tiles instead of removing layers
    ---------------------------------------------
-   The basemap is a MapLibre layer that requests tiles *during* the move, so
-   nothing short of destroying it can refuse the spend. Leaflet raster layers are
-   different: with `updateWhenIdle` they request at the end of the move, and the
-   tiles already on screen stay usable while the view changes. So the behaviour
-   here is not to tear the layer down — it is "keep what you already paid for,
-   and ask before buying the new one". D11 in `tests/radar-lifecycle.test.js`
-   pins that retention: a view change must not hide the verified current frame.
+   The basemap is a vector source that requests tiles *during* the move, so
+   nothing short of removing it can refuse the spend. The weather rasters are
+   different: their tiles are fetched by mapgl.js's `wxtile://` protocol handler,
+   and a held layer's new requests wait in a queue instead of going out. The
+   tiles already on screen stay usable while the view changes, because MapLibre
+   keeps drawing loaded parent and child tiles in place of ideal tiles that are
+   still loading. So the behaviour here is not to tear the layer down — it is
+   "keep what you already paid for, and ask before buying the new one". D11 in
+   `tests/radar-lifecycle.test.js` pins that retention: a view change must not
+   hide the verified current frame.
 
    What retention does *not* promise is a full picture. One zoom-out level leaves
    the old tiles covering a quarter of the window; four levels leave a speck. The
    gate copy therefore says only that nothing has been loaded for the new view,
    never that the old imagery is still readable — a claim the app cannot keep.
 
-   That means reaching into two Leaflet `GridLayer` internals, which is worth
-   spelling out because nothing else in the app does it:
-
-   - `_update()` is the only entry point that turns a view into tile requests.
-     Suppressing it is what makes the gesture free.
-   - `_pruneTiles()` retains a tile only if it is the parent or child of a tile
-     loaded at the *current* tile zoom. With `_update` suppressed there are no
-     such tiles, so an unsuppressed prune would drop everything and blank the
-     layer — the exact outcome the retention contract forbids.
-
-   Both are restored the moment a view is authorized, and a held layer replays
-   the update it skipped. Keeping this knowledge in one file is the point: radar
-   and GOES hand over their layers and never learn about it.
+   The hold itself lives in mapgl.js (`holdTiles()` / `releaseTiles()` on a tile
+   layer). Releasing lets the queued requests go out; a request MapLibre stopped
+   wanting while it waited is aborted by MapLibre and never spends. Radar and
+   GOES hand their layers over here and never learn how the hold works. (Before
+   #22 this file suppressed Leaflet's `GridLayer._update` and `_pruneTiles`;
+   that is gone with Leaflet.)
 */
 (function () {
   'use strict';
@@ -68,40 +64,14 @@
   let lastQuote = null;
   let pendingOffer = null;        // the cheaper option currently on the gate
 
-  /* ---------- Leaflet tile suppression (see the header note) ---------- */
+  /* ---------- tile hold (see the header note) ---------- */
 
   function holdTiles(lyr) {
-    if (!lyr || lyr._wxSpendHeld) return;
-    lyr._wxSpendHeld = true;
-    if (!lyr._wxRealUpdate && typeof lyr._update === 'function') {
-      lyr._wxRealUpdate = lyr._update;
-      lyr._update = function (center) {
-        if (this._wxSpendHeld) { this._wxSpendPending = true; return undefined; }
-        return this._wxRealUpdate.call(this, center);
-      };
-    }
-    if (!lyr._wxRealPrune && typeof lyr._pruneTiles === 'function') {
-      lyr._wxRealPrune = lyr._pruneTiles;
-      lyr._pruneTiles = function () {
-        if (this._wxSpendHeld) return undefined;
-        return this._wxRealPrune.call(this);
-      };
-    }
+    if (lyr && typeof lyr.holdTiles === 'function') lyr.holdTiles();
   }
 
   function releaseTiles(lyr) {
-    if (!lyr || !lyr._wxSpendHeld) return;
-    lyr._wxSpendHeld = false;
-    const pending = lyr._wxSpendPending;
-    lyr._wxSpendPending = false;
-    // The suppressed update is replayed rather than waited for: the next Leaflet
-    // event might be minutes away, and the user has just asked for this view.
-    if (pending && typeof lyr._update === 'function') {
-      try { lyr._update(); } catch (e) { /* layer detached mid-gesture */ }
-    }
-    if (typeof lyr._pruneTiles === 'function') {
-      try { lyr._pruneTiles(); } catch (e) { /* as above */ }
-    }
+    if (lyr && typeof lyr.releaseTiles === 'function') lyr.releaseTiles();
   }
 
   function eachTarget(fn) {
@@ -239,7 +209,7 @@
   function onViewChange() {
     if (!layers.length) return;
     // The pre-move event still sees the old zoom, so it decides nothing. It only
-    // takes the layers out of the spending path before Leaflet can ask them for
+    // takes the layers out of the spending path before the map can ask them for
     // tiles; `settle()` below prices the destination and gives most of them
     // straight back.
     held = true;
@@ -333,7 +303,7 @@
   }
 
   WX.viewspend = {
-    /* radar.js and goes.js each hand over a label, a quote and the Leaflet
+    /* radar.js and goes.js each hand over a label, a quote and the tile
        layers that would spend. They never learn how the hold works. */
     register(entry) {
       if (!entry || typeof entry.quote !== 'function' || typeof entry.targets !== 'function') return;

@@ -1,5 +1,6 @@
-/* mapview.js — the Leaflet map itself, NWS warning polygons, storm-motion
-   annotation, and optional OpenStreetMap town labels.
+/* mapview.js — the map itself (one MapLibre instance behind the Leaflet-shaped
+   API in mapgl.js), the OpenFreeMap basemap, NWS warning polygons, storm-motion
+   annotation, and optional town labels.
 
    The map belongs to the chosen location, not to any one weather layer. Once a
    location exists it stays available while radar and GOES are independently
@@ -19,20 +20,19 @@
   let savedView = null;             // {center, zoom} across unload/reload
   let baseErrorShown = false;
   let dataReady = false;             // do not buy a basemap before the restored cap is known
-  // Every weather raster in radar.js starts at z4. Letting Leaflet or a broad
+  // Every weather raster in radar.js starts at z4. Letting the map or a broad
   // geometry fit select z3 removes those layers without emitting tile errors,
   // leaving a labelled but blank weather surface.
   const MIN_WEATHER_ZOOM = 4;
   const MAX_MAP_ZOOM = 17;
-  // leaflet-maplibre-gl aligns MapLibre's 512px world with Leaflet's 256px
-  // world by always driving GL at Leaflet zoom - 1. MapLibre's own bounds and
-  // every basemap cost calculation must use that same camera contract.
+  // mapgl.js keeps the app's zooms in Leaflet's 256px world and drives
+  // MapLibre's 512px camera at app zoom - 1 (L.ZOOM_OFFSET). Every basemap cost
+  // calculation must use that same camera contract.
   const MAPLIBRE_ZOOM_OFFSET = 1;
 
-  // Local, label-free MapLibre style avoids a style-document fetch and preserves
-  // town names as the existing explicit action. Chrome still blocks MapLibre's
-  // blob worker from file://; that only removes the basemap, and the error path
-  // below leaves radar, warnings and conditions usable.
+  // Local, label-free MapLibre style avoids a style-document fetch; town names
+  // come from the offline places index instead (#19). The app is served by
+  // serve.py (#22 dropped file://), where MapLibre's blob worker is allowed.
   const OPENFREEMAP_STYLE = {
     version: 8,
     sources: {
@@ -169,8 +169,8 @@
      buttons, so they slipped through the rule that nothing spends without a
      visible trigger and a quoted price.
 
-     The cost is a cliff rather than a slope. leaflet-maplibre-gl drives its
-     512px camera one zoom below Leaflet, so Leaflet z4 fetches source z3 and
+     The cost is a cliff rather than a slope. MapLibre's 512px camera runs one
+     zoom below the app's 256px zoom (mapgl.js), so app z4 fetches source z3 and
      close views overzoom source z8. Broad source tiles are individually larger
      as well as covering more geography. Live browser-compressed samples from
      the 2026-08-23 planet build ranged from 115-536 KB at source z3, versus
@@ -178,8 +178,8 @@
      camera offset and 512px footprint as the renderer, then asks before a view
      crosses the quiet auto-load allowance. */
   const BASEMAP_SOURCE_MAXZOOM = 8;            // must match OPENFREEMAP_STYLE above
-  // The binding's one-zoom offset means Leaflet z4 fetches source z3, z5
-  // fetches z4, and overzoom begins only after Leaflet z9. Re-sampled from the
+  // The camera's one-zoom offset means app z4 fetches source z3, z5
+  // fetches z4, and overzoom begins only after app z9. Re-sampled from the
   // current 2026-08-23 OpenFreeMap planet build on 2026-08-26 across NYC,
   // Seattle, Oklahoma City, open Pacific, and open Atlantic tiles. These are
   // cautious means for the pre-flight estimate, not accounting absolutes.
@@ -294,57 +294,45 @@
   }
 
   /* ---------- map lifecycle ---------- */
+  const BASEMAP_SOURCE = 'openmaptiles';
+  let basemapSourceReady = false;     // the TileJSON arrived and the source loaded once
+
+  /* The basemap is the OpenFreeMap vector source plus the local style layers,
+     added to the one MapLibre map in the basemap pane (below satellite, radar
+     and warnings). "Destroying" it removes the layers and the source, which
+     aborts its in-flight requests and stops it following the view: a hidden
+     layer would keep fetching, and this is the most expensive source in the
+     app. */
   function createBaseLayer() {
     if (!map) return false;
     if (baseLayer) return true;
     try {
-      if (!L.maplibreGL || typeof maplibregl === 'undefined') throw new Error('MapLibre unavailable');
-      baseLayer = L.maplibreGL({
-        // MapLibre normalizes the style object it is handed, in place. That was
-        // harmless while this layer was built exactly once per map; it is now
-        // rebuilt on every view change, so each instance gets its own copy
-        // rather than a module-level object a previous instance has already
-        // taken apart. The style is plain JSON, so a structural clone is exact.
-        style: JSON.parse(JSON.stringify(OPENFREEMAP_STYLE)),
-        pane: 'basemapPane', interactive: false,
-        attributionControl: false, padding: 0.1,
-        minZoom: MIN_WEATHER_ZOOM - MAPLIBRE_ZOOM_OFFSET,
-        maxZoom: MAX_MAP_ZOOM - MAPLIBRE_ZOOM_OFFSET,
-        collectResourceTiming: true,
-        transformRequest: url => {
-          if (/^https:\/\/tiles\.openfreemap\.org\//.test(url)) {
-            // Give real worker timing five seconds to win, then use the
-            // cautious estimate. The id belongs to this exact request, so a
-            // slow timing report can settle it later without charging twice,
-            // while a rapid second request receives its own charge.
-            const occurrenceId = WX.beginTileOccurrence(url);
-            setTimeout(() => WX.recordTileTraffic(url, 0, 0, occurrenceId), 5000);
+      const glMap = map.getMaplibreMap();
+      // MapLibre normalizes a style object in place, and this basemap is
+      // rebuilt on every view change, so each build gets its own copy.
+      const style = JSON.parse(JSON.stringify(OPENFREEMAP_STYLE));
+      const owned = { layers: style.layers.map(layer => 'basemap-' + layer.id) };
+      baseLayer = owned;
+      let failed = false;
+      // Runs now once the style is up, or later while the map is starting. A
+      // later failure explains itself; an immediate one is reported to the
+      // caller, which must not go on to mark the basemap as on.
+      map.whenReady(() => {
+        if (baseLayer !== owned) return;
+        try {
+          glMap.addSource(BASEMAP_SOURCE, Object.assign({}, style.sources[BASEMAP_SOURCE],
+            { collectResourceTiming: true }));
+          const before = map.beforeIdFor('basemapPane');
+          for (const layer of style.layers) {
+            glMap.addLayer(Object.assign({}, layer, { id: 'basemap-' + layer.id }), before);
           }
-          return { url: url };
-        }
-      }).addTo(map);
-      const ownedLayer = baseLayer;
-      const glMap = baseLayer.getMaplibreMap();
-      let rendererReady = false;
-      glMap.on('load', () => { rendererReady = true; });
-      glMap.on('data', event => {
-        for (const timing of event.resourceTiming || []) {
-          WX.recordTileTiming(timing, true);
-        }
-      });
-      glMap.on('error', () => {
-        // Construction succeeds before MapLibre starts its worker/WebGL path.
-        // A startup error (not a later missing tile) must retain the same
-        // explicit unavailable surface as a synchronous adapter failure.
-        if (!rendererReady && baseLayer === ownedLayer) {
+        } catch (e) {
+          failed = true;
           destroyBaseLayer();
           showBasemapUnavailable();
         }
-        if (baseErrorShown) return;
-        baseErrorShown = true;
-        if (WX.toast) WX.toast('OpenFreeMap basemap unavailable — weather imagery and warnings still work');
       });
-      return true;
+      return !failed;
     } catch (e) {
       baseLayer = null;
       if (WX.toast) WX.toast('OpenFreeMap basemap unavailable — weather imagery and warnings still work');
@@ -352,12 +340,52 @@
     }
   }
 
-  // onRemove disposes the MapLibre map and its WebGL context, so this is a real
-  // teardown rather than a hidden layer that keeps fetching.
   function destroyBaseLayer() {
-    if (!baseLayer) return;
-    try { map.removeLayer(baseLayer); } catch (e) { /* already gone */ }
+    if (!baseLayer || !map) { baseLayer = null; return; }
+    const owned = baseLayer;
     baseLayer = null;
+    const glMap = map.getMaplibreMap();
+    map.whenReady(() => {
+      for (const id of owned.layers) {
+        try { if (glMap.getLayer(id)) glMap.removeLayer(id); } catch (e) { /* already gone */ }
+      }
+      try { if (glMap.getSource(BASEMAP_SOURCE)) glMap.removeSource(BASEMAP_SOURCE); } catch (e) { /* gone */ }
+    });
+  }
+
+  // Bound once per map, not per basemap build. Charges OpenFreeMap requests
+  // (MapLibre fetches vector tiles in its worker, so there is no <img> or
+  // window fetch to observe) and turns a basemap that never starts into the
+  // explicit unavailable surface rather than a silent dark map.
+  function watchBasemap(glMap) {
+    glMap.on('data', event => {
+      if (event && event.sourceId === BASEMAP_SOURCE && event.isSourceLoaded) basemapSourceReady = true;
+      for (const timing of (event && event.resourceTiming) || []) {
+        WX.recordTileTiming(timing, true);
+      }
+    });
+    glMap.on('error', event => {
+      if (!event || event.sourceId !== BASEMAP_SOURCE) return;
+      if (!basemapSourceReady && baseLayer) {
+        destroyBaseLayer();
+        showBasemapUnavailable();
+      }
+      if (baseErrorShown) return;
+      baseErrorShown = true;
+      if (WX.toast) WX.toast('OpenFreeMap basemap unavailable — weather imagery and warnings still work');
+    });
+  }
+
+  function basemapRequest(url) {
+    if (/^https:\/\/tiles\.openfreemap\.org\//.test(url)) {
+      // Give real worker timing five seconds to win, then use the cautious
+      // estimate. The id belongs to this exact request, so a slow timing report
+      // can settle it later without charging twice, while a rapid second
+      // request receives its own charge.
+      const occurrenceId = WX.beginTileOccurrence(url);
+      setTimeout(() => WX.recordTileTraffic(url, 0, 0, occurrenceId), 5000);
+    }
+    return { url: url };
   }
 
   /* The basemap is a snapshot bought for one view. Moving the view drops it —
@@ -428,20 +456,27 @@
     const zoom = Math.max(MIN_WEATHER_ZOOM,
       Math.min(MAX_MAP_ZOOM, Number(savedView ? savedView.zoom : 11) || 11));
 
-    // No Leaflet zoom control: it lands top-left, under the product toggle, and
-    // the shell has its own buttons in the right-hand column instead.
-    // WX-SCOPE owns the document-level shortcuts. Leaflet's separate keyboard
-    // listener would otherwise pan on Left/Right while the app steps history,
-    // and zoom a second time on +/- even after preventDefault().
-    map = L.map('map', {
-      zoomControl: false, attributionControl: false, keyboard: false,
-      minZoom: MIN_WEATHER_ZOOM, maxZoom: MAX_MAP_ZOOM
-    })
-      .setView(center, zoom);
+    // No map zoom control: the shell has its own buttons in the right-hand
+    // column. mapgl.js also turns off MapLibre's keyboard handler: WX-SCOPE owns
+    // the document-level shortcuts, and a second listener would pan on
+    // Left/Right while the app steps history.
+    try {
+      map = L.map('map', {
+        minZoom: MIN_WEATHER_ZOOM, maxZoom: MAX_MAP_ZOOM, transformRequest: basemapRequest
+      }).setView(center, zoom);
+    } catch (e) {
+      // The whole map is WebGL now (#22). Without it there is no map surface
+      // at all; alerts, conditions and forecasts in the sidebar still work.
+      map = null;
+      if (WX.toast) WX.toast('The map needs WebGL, which this browser has turned off — alerts and forecasts still work');
+      return null;
+    }
+    basemapSourceReady = false;
+    watchBasemap(map.getMaplibreMap());
 
-    // updateWhenIdle/updateWhenZooming keep Leaflet from requesting tiles for
-    // every intermediate position during a drag or zoom — on a metered line
-    // that difference is most of the cost of moving around.
+    // Panes fix the stacking order: basemap, then GOES, then radar, then
+    // warning polygons. The z-indexes are kept for readers; mapgl.js orders by
+    // pane name.
     map.createPane('basemapPane');
     map.getPane('basemapPane').style.zIndex = '180';
     // GOES is an underlay relative to radar: map labels/roads remain beneath
@@ -466,7 +501,7 @@
       WX.emit('map:viewsettled');
     });
     // Fired before the view actually moves, so listeners can drop cached layers
-    // *before* Leaflet asks them for tiles they'd never show. The basemap has to
+    // *before* the map asks them for tiles they'd never show. The basemap has to
     // go here too and nowhere later: MapLibre follows the map as it moves and
     // requests the new view's tiles on the way, so by moveend the bytes are
     // already committed. Dropping first and buying back a cheap view on moveend
@@ -648,7 +683,7 @@
       }
     },
 
-    // Frame an alert's polygon. Leaflet parses the GeoJSON purely to measure it;
+    // Frame an alert's polygon. The GeoJSON is parsed purely to measure it;
     // the visible outline is already on the map from drawWarnings.
     fitGeometry(geom) {
       if (!map || !geom) return;
@@ -656,7 +691,7 @@
         const bounds = L.geoJSON(geom).getBounds();
         if (bounds.isValid()) {
           map.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-          // Leaflet's map-level minimum enforces this in production. Keep the
+          // The map-level minimum enforces this in production. Keep the
           // explicit clamp too: it protects alternate/fidelity harnesses and
           // any future map adapter whose fitBounds does not consult minZoom.
           if (map.getZoom() < MIN_WEATHER_ZOOM) map.setZoom(MIN_WEATHER_ZOOM);

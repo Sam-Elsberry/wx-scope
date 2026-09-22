@@ -23,11 +23,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
-# The app deliberately remains usable when index.html is opened directly from
-# file://, so this policy is an HTTP response header rather than a meta tag.
-# connect-src is the complete allowlist used by the application: six primary
-# API/tile hosts. GIBS is listed because the satellite freshness probe is a
-# HEAD via fetch(); its tiles arrive as <img> and are covered by img-src.
+# This policy is an HTTP response header rather than a meta tag. (The app
+# once had to open from file://, where no header applies; #22 dropped that.)
+# connect-src is the complete allowlist used by the application. Weather
+# raster tiles are fetched by js/mapgl.js's protocol handler (#22), not loaded
+# as <img>, so every tile host is here: RainViewer's tile host is whichever
+# *.rainviewer.com its metadata names (radar.js accepts only that domain),
+# and GIBS serves both the satellite freshness HEAD probe and its tiles.
 # Overpass is no longer contacted at all (#19: town labels now read the
 # offline Census places index, data/gazetteer-places-2024.txt, a same-origin
 # path already covered by 'self'). A configured identifying geocoder proxy
@@ -39,6 +41,7 @@ CSP = (
     "frame-src 'none'; media-src 'none'; manifest-src 'self'; "
     "script-src 'self'; "
     "connect-src 'self' https://api.weather.gov https://api.rainviewer.com "
+    "https://*.rainviewer.com "
     "https://mesonet.agron.iastate.edu https://tiles.openfreemap.org "
     "https://gibs.earthdata.nasa.gov; "
     "img-src 'self' data: blob: https:; worker-src 'self' blob:"

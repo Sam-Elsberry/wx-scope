@@ -30,10 +30,12 @@ from http.server import ThreadingHTTPServer  # noqa: E402
 EXPECTED_CONNECT_HOSTS = {
     "https://api.weather.gov",
     "https://api.rainviewer.com",
+    # Radar tiles are fetched (mapgl.js, #22) from the *.rainviewer.com host
+    # RainViewer's metadata names, so they need connect-src, not only img-src.
+    "https://*.rainviewer.com",
     "https://mesonet.agron.iastate.edu",
     "https://tiles.openfreemap.org",
-    # Satellite freshness probes are a HEAD via fetch(), so GIBS needs
-    # connect-src; its tiles arrive as <img> under img-src.
+    # Satellite freshness probes (HEAD) and tiles are both fetch()ed.
     "https://gibs.earthdata.nasa.gov",
     # Overpass is gone (#19): town labels read the offline Census places
     # index at a same-origin path, already covered by 'self'.

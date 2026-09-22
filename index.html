@@ -9,7 +9,6 @@
 <title>WX-SCOPE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/wx.css">
 </head>
@@ -277,9 +276,7 @@
         <a href="https://www.earthdata.nasa.gov/" target="_blank" rel="noopener">NASA GIBS</a> &middot;
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM/ODbL</a> &middot;
         <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></span>
-      <span><a href="vendor/leaflet-LICENSE.txt">Leaflet</a> &middot;
-        <a href="vendor/maplibre-gl-LICENSE.txt">MapLibre GL</a> &middot;
-        <a href="vendor/leaflet-maplibre-gl-LICENSE.txt">Leaflet binding licenses</a></span>
+      <span><a href="vendor/maplibre-gl-LICENSE.txt">MapLibre GL license</a></span>
       <span id="offlineTag" role="status" hidden>offline shell ready</span>
     </div>
   </aside>
@@ -311,7 +308,7 @@
 
     <div class="toast" id="toast" role="status" hidden></div>
 
-    <!-- A refused wide basemap view used to leave only the near-black Leaflet
+    <!-- A refused wide basemap view used to leave only the near-black map
          background. Keep the data gate, but make its reason and explicit
          one-view action visible without requiring discovery of Layers first. -->
     <div class="map-surface-stack">
@@ -579,9 +576,8 @@
   <button class="btn" id="helpCloseBtn">Close</button>
 </dialog>
 
-<script defer src="vendor/leaflet.js"></script>
 <script defer src="vendor/maplibre-gl.js"></script>
-<script defer src="vendor/leaflet-maplibre-gl.js"></script>
+<script defer src="js/mapgl.js"></script>
 <script defer src="js/core.js"></script>
 <script defer src="js/nexrad.js"></script>
 <script defer src="js/gazetteer.js"></script>
