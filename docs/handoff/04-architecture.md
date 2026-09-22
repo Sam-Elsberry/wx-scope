@@ -8,6 +8,7 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 | --- | --- |
 | `js/core.js` | `$`, event bus, `WX.state`, localStorage, time-zone formatting, fetch wrappers, data meter + totals + cap, `WX.Poller`, `WX.geo`. |
 | `js/nexrad.js` | WSR-88D site table, nearest-site lookup, `iemId()`. Pure data + maths. |
+| `js/gazetteer.js` | Offline city/ZIP search index built from the US Census Bureau 2024 Gazetteer (`WX.gazetteer`). Two independent, priced, user-confirmed one-time downloads (places, ZIPs); parses and searches only — `location.js` owns the UI and the Download confirmation. |
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Nearest-station observation, forecast, hourly strip, **and the time zone everything else formats with**. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry sweep, offline cache, NEW badges, urgent banner, notifications, watchlist. |

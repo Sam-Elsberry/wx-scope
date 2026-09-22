@@ -74,6 +74,18 @@
     return !!NOMINATIM;
   }
 
+  // City/ZIP search works from the offline Census Gazetteer index (js/gazetteer.js)
+  // even with no proxy configured; only street-address search and reverse naming
+  // need one. file:// has no data files to fetch, so it falls back to the old
+  // proxy-only behaviour.
+  function localSearchAllowed() {
+    return !!(WX.gazetteer && WX.gazetteer.available());
+  }
+
+  function searchAllowed() {
+    return geocoderAllowed() || localSearchAllowed();
+  }
+
   function geocoderUnavailableText(action) {
     return action + ' is unavailable here. Use device location or coordinates; local nicknames are available when saving a place.';
   }
@@ -132,7 +144,7 @@
     if (activeSearch && activeSearch.controller) activeSearch.controller.abort();
     activeSearch = null;
     setSearchResultsOpen(false);
-    $('searchBtn').disabled = !geocoderAllowed();
+    $('searchBtn').disabled = !searchAllowed();
   }
 
   function setSearchResultsOpen(open) {
@@ -403,14 +415,103 @@
     }
   }
 
+  /* ---------- offline city/ZIP search (js/gazetteer.js) ----------
+     Used whenever no Nominatim proxy is configured. City/ZIP lookups come
+     from the committed Census Gazetteer index instead of street addresses;
+     the first query that needs a dataset not yet downloaded shows its exact
+     cost and a Download button in the same results area — nothing is fetched
+     before that press. Results are shaped exactly like Nominatim's
+     ({display_name, lat, lon}), so renderResults() and its click handler
+     (which already applies with source 'search') are reused unchanged. */
+  function renderDownloadPrompt(kind, bytes, onDownload) {
+    const box = $('searchResults');
+    const what = kind === 'zips' ? 'ZIP code' : 'city places';
+    box.innerHTML = '<p class="note">' +
+      WX.escapeHtml((kind === 'zips' ? 'ZIP' : 'City') + ' search needs a one-time download of the US ' +
+        what + ' index (≈ ' + WX.fmtBytes(bytes) + ').') +
+      '</p><button class="btn xs gaz-download" type="button">Download</button>';
+    setSearchResultsOpen(true);
+    const btn = box.querySelector('.gaz-download');
+    if (btn) btn.onclick = onDownload;
+  }
+
+  function finishLocalSearch(q, isCurrent) {
+    const list = WX.gazetteer.search(q);
+    if (!isCurrent()) return;
+    renderResults(list);
+    $('locText').textContent = list.length
+      ? list.length + ' place' + (list.length === 1 ? '' : 's') + ' found. Pick a result.'
+      : 'No places found.';
+  }
+
+  async function runLocalSearch(q, key) {
+    const seq = ++searchSeq;
+    const isCurrent = () => seq === searchSeq && normaliseQuery($('searchIn').value) === key;
+
+    $('searchBtn').disabled = true;
+    setSearchResultsOpen(false);
+    $('locText').innerHTML = '<span class="spin"></span>searching…';
+    try {
+      const kind = WX.gazetteer.kindFor(q);
+      if (!WX.gazetteer.ready(kind)) {
+        // Reading this app's own Cache Storage is free (no network); only a
+        // miss needs the priced Download confirmation.
+        const cached = await WX.gazetteer.loadFromCache(kind);
+        if (!isCurrent()) return;
+        if (!cached) {
+          $('locText').textContent = 'Local search index not downloaded yet.';
+          renderDownloadPrompt(kind, kind === 'zips' ? WX.gazetteer.ZIPS_BYTES : WX.gazetteer.PLACES_BYTES,
+            async () => {
+              if (!isCurrent()) return;
+              const btn = $('searchResults').querySelector('.gaz-download');
+              if (btn) { btn.disabled = true; btn.textContent = 'Downloading…'; }
+              const result = await WX.gazetteer.download(kind);
+              if (!isCurrent()) return;
+              if (!result.ok) {
+                setSearchResultsOpen(false);
+                $('locText').textContent = result.capBlocked
+                  ? 'Data cap reached. This download is unavailable until the cap resets.'
+                  : 'Download failed (' + (result.error || 'unknown error') + ').';
+                return;
+              }
+              finishLocalSearch(q, isCurrent);
+            });
+          return;
+        }
+      }
+      finishLocalSearch(q, isCurrent);
+    } finally {
+      if (seq === searchSeq) $('searchBtn').disabled = false;
+    }
+  }
+
+  function localSearch(q) {
+    if (!localSearchAllowed()) {
+      $('locText').textContent = geocoderAllowed()
+        ? geocoderUnavailableText('Search')
+        : 'City search needs the app launched with run.cmd or serve.py, not opened as a file. ' +
+          'Use device location or coordinates.';
+      return;
+    }
+    const key = normaliseQuery(q);
+    if (activeSearch && activeSearch.key === key) return activeSearch.promise;
+    if (activeSearch && activeSearch.controller) activeSearch.controller.abort();
+    const promise = runLocalSearch(q, key);
+    activeSearch = { key: key, promise: promise, controller: null };
+    promise.then(clear, clear);
+    return promise;
+
+    function clear() {
+      if (activeSearch && activeSearch.promise === promise) activeSearch = null;
+    }
+  }
+
   function search() {
     const q = $('searchIn').value.trim();
     if (q.length < 3) { $('locText').textContent = 'Type at least three characters.'; return; }
 
-    if (!geocoderAllowed()) {
-      $('locText').textContent = geocoderUnavailableText('Search');
-      return;
-    }
+    if (!geocoderAllowed()) return localSearch(q);
+
     const key = normaliseQuery(q);
     // Enter can submit a form whose button is disabled. Share the existing
     // logical request so duplicate submissions cannot duplicate paid fetches.
@@ -660,17 +761,21 @@
     initUI() {
       $('searchForm').onsubmit = e => { e.preventDefault(); search(); };
       const geocoding = geocoderAllowed();
-      $('searchIn').disabled = !geocoding;
-      $('searchBtn').disabled = !geocoding;
+      const localOnly = localSearchAllowed();
+      const searching = geocoding || localOnly;
+      $('searchIn').disabled = !searching;
+      $('searchBtn').disabled = !searching;
       setSearchResultsOpen(false);
-      $('searchBtn').textContent = geocoding ? 'Search · ~0.5 KB' : 'Search unavailable';
+      $('searchBtn').textContent = geocoding ? 'Search · ~0.5 KB'
+        : localOnly ? 'Search · city/ZIP index' : 'Search unavailable';
       $('nameLocBtn').onclick = () => {
         if (WX.hasLocation()) reverseLookup(WX.state.lat, WX.state.lon);
       };
       $('nameLocBtn').disabled = !geocoding;
       $('nameLocBtn').textContent = geocoding
         ? 'Name this location · ~1 KB' : 'Naming unavailable';
-      if ($('costSearch')) $('costSearch').textContent = geocoding ? '~0.5 KB' : 'proxy required';
+      if ($('costSearch')) $('costSearch').textContent = geocoding ? '~0.5 KB'
+        : localOnly ? 'free after one-time index download' : 'proxy required';
       if ($('costName')) $('costName').textContent = geocoding ? '~1 KB' : 'proxy required';
 
       // Clicking anywhere that isn't the results or the box that produced them
@@ -762,12 +867,21 @@
       }
       $('geocodeNote').textContent = geocoding
         ? 'Search is available. Search sends only the words you submit; naming sends coordinates when requested.'
-        : 'Search unavailable here. Use device location or coordinates, and save local nicknames.';
+        : localOnly
+          ? 'Street-address search and naming a location need a configured proxy and are unavailable here. ' +
+            'City and ZIP search work offline from a one-time index download; save local nicknames too.'
+          : 'Search unavailable here (launch with run.cmd or serve.py for offline city/ZIP search). ' +
+            'Use device location or coordinates, and save local nicknames.';
       if ($('geocoderConfigStatus')) $('geocoderConfigStatus').textContent = geocoding
-        ? 'Configured proxy: ' + NOMINATIM : 'No valid geocoder proxy is configured. The included server serves local files only.';
+        ? 'Configured proxy: ' + NOMINATIM
+        : localOnly
+          ? 'No geocoder proxy is configured. City/ZIP search uses the built-in offline index; street addresses need a proxy.'
+          : 'No valid geocoder proxy is configured. The included server serves local files only.';
       if ($('emptyLocationCopy')) $('emptyLocationCopy').textContent = geocoding
         ? 'Use device location, search for a place, or enter coordinates.'
-        : 'Use device location or enter coordinates. Search is unavailable here.';
+        : localOnly
+          ? 'Use device location, search by city or ZIP, or enter coordinates.'
+          : 'Use device location or enter coordinates. Search is unavailable here.';
 
     }
   };

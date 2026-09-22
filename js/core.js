@@ -238,7 +238,8 @@ window.WX = window.WX || {};
     { key: 'openfreemap', label: 'basemap', match: /tiles\.openfreemap\.org/, tile: 88 * 1024, measurable: false },
     { key: 'nws', label: 'NWS', match: /api\.weather\.gov/ },
     { key: 'nominatim', label: 'Nominatim', match: /nominatim/ },
-    { key: 'overpass', label: 'Overpass', match: /overpass/ }
+    { key: 'overpass', label: 'Overpass', match: /overpass/ },
+    { key: 'gazetteer', label: 'search index', match: /\/data\/gazetteer-/ }
   ];
   const OTHER = { key: 'other', label: 'other', tile: 18 * 1024, measurable: false };
   // Browser-compressed samples from the current 2026-08-23 planet build,
