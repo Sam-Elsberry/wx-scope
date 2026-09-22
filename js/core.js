@@ -238,7 +238,13 @@ window.WX = window.WX || {};
     { key: 'openfreemap', label: 'basemap', match: /tiles\.openfreemap\.org/, tile: 88 * 1024, measurable: false },
     { key: 'nws', label: 'NWS', match: /api\.weather\.gov/ },
     { key: 'nominatim', label: 'Nominatim', match: /nominatim/ },
-    { key: 'overpass', label: 'Overpass', match: /overpass/ }
+    // Overpass itself is gone (#19: town labels now read the offline
+    // gazetteer places index instead). The entry stays so any 'overpass' key
+    // already sitting in a persisted usage ledger (line 1219 below) keeps its
+    // real label instead of silently falling back to "other" — removing it
+    // would mislabel, not just stop growing, historical DATA-panel rows.
+    { key: 'overpass', label: 'Overpass', match: /overpass/ },
+    { key: 'gazetteer', label: 'search index', match: /\/data\/gazetteer-/ }
   ];
   const OTHER = { key: 'other', label: 'other', tile: 18 * 1024, measurable: false };
   // Browser-compressed samples from the current 2026-08-23 planet build,

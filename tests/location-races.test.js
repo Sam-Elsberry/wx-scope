@@ -21,6 +21,7 @@ function element(id) {
     setAttribute() {}, contains() { return false; },
     addEventListener(name, fn) { listeners[name] = fn; },
     querySelectorAll() { return []; },
+    querySelector() { return null; },
     click() { if (this.onclick) this.onclick(); },
     submit() { if (this.onsubmit) this.onsubmit({ preventDefault() {} }); }
   };
@@ -57,8 +58,23 @@ function boot(options = {}) {
     getTimeZone() { return zone; },
     setTimeZone(value) { zone = value || null; WX.emit('timezone', zone); },
     escapeHtml(value) { return String(value); },
+    fmtBytes(bytes) { return (bytes / 1024).toFixed(1) + ' KB'; },
     registerApiPath(url, key) { apiPaths.push({ url, key }); },
-    quietFetch(url, opts) { fetches.push({ url, opts }); return pendingFetch.promise; }
+    quietFetch(url, opts) { fetches.push({ url, opts }); return pendingFetch.promise; },
+    // A minimal stand-in for js/gazetteer.js: available whenever not file://,
+    // never pre-loaded, and a cache check that always misses so a first query
+    // shows the download prompt without ever calling trackedFetch. The paid
+    // download path itself is covered by tests/gazetteer-search.test.js.
+    gazetteer: {
+      available: () => (options.protocol || 'http:') !== 'file:',
+      ready: () => false,
+      kindFor: q => (/^\d{5}$/.test(String(q).trim()) ? 'zips' : 'places'),
+      loadFromCache: async () => false,
+      download: async () => ({ ok: false, error: 'not exercised in this test' }),
+      search: () => [],
+      PLACES_BYTES: 851867,
+      ZIPS_BYTES: 648729
+    }
   };
   const protocol = options.protocol || 'http:';
   const origin = protocol === 'file:' ? 'null' : 'http://localhost:8777';
@@ -172,17 +188,23 @@ async function flush(count = 8) {
   const disabled = boot({ endpoint: null });
   disabled.$('searchIn').value = 'Philadelphia';
   disabled.$('searchForm').submit();
+  await flush();
   assert(disabled.fetches.length === 0, 'an unconfigured deployment called public Nominatim');
-  assert(disabled.$('searchIn').disabled && disabled.$('searchBtn').disabled &&
-    disabled.$('nameLocBtn').disabled, 'unavailable geocoding controls were advertised as usable');
-  assert(disabled.$('costSearch').textContent === 'proxy required' &&
-    disabled.$('costName').textContent === 'proxy required',
-  'unavailable geocoding retained paid-action cost labels');
-  assert(/Use device location or coordinates/.test(disabled.$('locText').textContent),
-    'disabled geocoding did not offer available location methods');
+  // City/ZIP search works from the offline gazetteer index even with no
+  // proxy configured; only street-address search and reverse naming need one.
+  assert(!disabled.$('searchIn').disabled && !disabled.$('searchBtn').disabled,
+    'offline city/ZIP search was advertised as unusable without a proxy');
+  assert(disabled.$('nameLocBtn').disabled,
+    'reverse naming was enabled without a configured geocoder proxy');
+  assert.strictEqual(disabled.$('costSearch').textContent, 'free after one-time index download',
+    'offline search did not show its one-time-download cost label');
+  assert.strictEqual(disabled.$('costName').textContent, 'proxy required',
+    'reverse naming lost its proxy-required cost label');
+  assert(/one-time download/.test(disabled.$('searchResults').innerHTML),
+    'a first-time offline query did not offer the one-time index download');
   disabled.WX.location.set(35, -97, 'manual');
-  assert(disabled.$('searchBtn').disabled,
-    'setting a location re-enabled geocoding in an unconfigured deployment');
+  assert(!disabled.$('searchBtn').disabled,
+    'setting a location disabled offline city/ZIP search in an unconfigured deployment');
   assert(disabled.WX.test.resolveGeocoderEndpoint(undefined) === null,
     'missing geocoder configuration silently selected a public endpoint');
   assert(disabled.WX.test.resolveGeocoderEndpoint('https://nominatim.openstreetmap.org') === null,

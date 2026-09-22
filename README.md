@@ -55,8 +55,12 @@ limit or identify the whole deployment. Type coordinates, use GPS/map picking,
 or explicitly configure an identifying, caching, globally rate-limited HTTPS
 proxy. A served build requires that proxy at a same-origin, non-root path;
 `file://` may use an explicit HTTPS proxy URL. Weather APIs still use their
-direct CORS endpoints.
-Overpass wouldn't answer a shell probe, so town names may not survive `file://`.
+direct CORS endpoints. The offline city/ZIP index (below) also needs a real
+server for its one-time download, so `file://` search is limited to street
+addresses through a configured proxy, same as before.
+Town names read the offline Census places index (below), which needs a real
+server for its one-time download the same as city/ZIP search, so they are
+unavailable from `file://` too.
 The OpenFreeMap basemap needs MapLibre's blob-backed worker, which some browsers
 block from a `file://` document; the map then shows an unavailable notice, and
 radar, alerts and conditions still work without it. (Chromium 153 did render it
@@ -73,6 +77,7 @@ a secure context, and Save text needs no clipboard at all.
 | `css/wx.css` | All styling. |
 | `js/core.js` | `$`, event bus, shared state, localStorage, time-zone formatting, fetch wrappers, data meter, pollers, shared geometry, local sunrise/sunset. |
 | `js/nexrad.js` | WSR-88D site table and nearest-site lookup. |
+| `js/gazetteer.js` | Offline city/ZIP search index and town-label population lookup (US Census Bureau 2024 Gazetteer), a priced one-time download shared by search and town labels; parsing and search only, no UI. |
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
@@ -185,13 +190,16 @@ work, and any restyle should keep them. The full reasoning is at the top of
   settings stay folded until needed. The street-map row reports `on`, `paused`,
   `off`, or `unavailable`; a checked switch therefore no longer implies that a
   data-gated wide view is already on screen.
-- **Four ways to set a location** — search an address or place name (through a
-  configured Nominatim proxy), click a point on the map (`P`, then click; `Esc` cancels),
-  GPS, or type coordinates into the labelled Latitude/Longitude fields. Invalid
-  input marks the field that needs correcting without clearing either value or
-  moving the map, and Cancel keeps the current place. Coordinates remain local. If the place has no name,
-  a separate **Name this location · ~1 KB** button explains that it will send
-  the precise coordinates to Nominatim; only that explicit press does so.
+- **Four ways to set a location** — search a place (city, ZIP, or, through a
+  configured Nominatim proxy, a full street address), click a point on the map
+  (`P`, then click; `Esc` cancels), GPS, or type coordinates into the labelled
+  Latitude/Longitude fields. Invalid input marks the field that needs
+  correcting without clearing either value or moving the map, and Cancel keeps
+  the current place. Coordinates remain local. If the place has no name, a
+  separate **Name this location · ~1 KB** button explains that it will send
+  the precise coordinates to Nominatim; only that explicit press does so, and
+  it still needs a configured proxy even where city/ZIP search does not (see
+  below).
   The actual map opens as soon as a location is set, so map picking remains
   available whether radar and GOES are on or off.
 - **Map** — zoom, recentre and refresh float top-right. A Severe-or-worse alert
@@ -423,8 +431,9 @@ rendered images and reporting a number nobody could stand behind.
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Direct browser responses currently lack a readable source clock, so the app refuses imagery rather than trust the device clock. |
 | Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
 | Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The Leaflet/MapLibre adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
-| Town names | OpenStreetMap Overpass | Opt-in, zoom ≥ 11 only. Three mirrors, tried in turn. |
+| Town names | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Opt-in, zoom ≥ 11 only. Reads the same offline places index as city/ZIP search below — a synchronous local lookup, no network per pan/zoom. If the index isn't downloaded yet, a Download button shows its exact size before fetching anything. |
 | Place search / naming | Configured Nominatim proxy | ~0.5 KB search / ~1 KB reverse. Explicit, cached, one 1.2 s in-document queue; reverse sends precise coordinates. Direct public Nominatim traffic is always disabled. |
+| City/ZIP search (no proxy needed) | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Two independent one-time downloads, priced and confirmed before either fetches: `data/gazetteer-places-2024.txt` (places + population, ≈932.8 KB) and `data/gazetteer-zips-2024.txt` (ZIP code areas, ≈633.5 KB). Kept in Cache Storage after the first download so it never re-fetches, and is shared with town names above; `file://` cannot use it (needs `run.cmd`/`serve.py`). Street addresses still need a configured Nominatim proxy. Refresh yearly with `scripts/build-gazetteer.py`. |
 
 ### Provider and distribution limits
 

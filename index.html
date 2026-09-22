@@ -385,6 +385,7 @@
                 <span>Extra town names (zoom 11+)</span>
               </label>
               <p class="note" id="labelsStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+              <button class="btn xs" id="labelsIndexBtn" type="button" hidden>Download</button>
             </div>
           </section>
 
@@ -514,6 +515,7 @@
       <div class="legend-title" id="legendTitle"></div>
       <div class="legend-scale" id="legendScale"></div>
       <div class="legend-ends" id="legendEnds"><span id="legendLo"></span><span id="legendHi"></span></div>
+      <div class="legend-ends legend-ticks" id="legendTicks" hidden></div>
       <p class="legend-note" id="legendNote" hidden></p>
     </div>
 
@@ -582,6 +584,7 @@
 <script defer src="vendor/leaflet-maplibre-gl.js"></script>
 <script defer src="js/core.js"></script>
 <script defer src="js/nexrad.js"></script>
+<script defer src="js/gazetteer.js"></script>
 <script defer src="js/location.js"></script>
 <script defer src="js/conditions.js"></script>
 <script defer src="js/alerts.js"></script>

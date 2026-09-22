@@ -29,3 +29,11 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 
 All access is guarded — private browsing throws on `localStorage`.
 
+**Cache Storage, not `localStorage`:** `wx-gazetteer-2024` holds the raw text
+of whichever offline city/ZIP Gazetteer dataset(s) (`js/gazetteer.js`) the user
+has downloaded — a separate cache name from the versioned `wx-shell-*` app
+shell, so `sw.js`'s shell-generation cleanup never touches it and the download
+survives every shell upgrade. Guarded like every other Cache Storage call:
+unavailable on `file://` and in some private modes, in which case the dataset
+simply re-downloads (with the same price shown again) next time it is needed.
+

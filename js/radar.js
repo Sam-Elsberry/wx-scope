@@ -994,10 +994,12 @@
      The composite key is deliberately unlabelled by dBZ: the palette is
      RainViewer's own and its exact thresholds aren't published per-tile, so
      inventing numbers would be worse than describing the direction of the
-     scale. The single-site products come off the NWS standard ramps, so their
-     stops are the real ones — but the ends are still described rather than
-     numbered, because IEM renders them and IEM does not publish a per-tile
-     legend either. */
+     scale. The single-site keys are IEM's own ramps, read row by row off the
+     legends IEM publishes (GIS/legends/N0B.gif, N0S.gif) and checked against
+     the pixels of live tiles: IEM does not use the NWS standard ramp, and a key
+     that assumed it showed cyan where the map shows grey-blue. N0B is
+     positioned linearly over 0-80 dBZ, so its stops sit at real thresholds and
+     the ticks can carry numbers. */
   const LEGENDS = {
     // Stops sampled from real RainViewer tiles rather than assumed: the palette
     // runs dark blue through cyan to yellow, with orange and red at the top.
@@ -1007,17 +1009,24 @@
       stops: ['#004768', '#0077aa', '#00a3e0', '#ffee00', '#ff9c00', '#e60000'],
       lo: 'light', hi: 'heavy'
     },
-    // The NWS standard reflectivity ramp, which is what IEM renders N0B with:
-    // cyan and blue for drizzle, greens for rain, yellow and orange for heavy,
-    // red for very heavy, magenta for hail-sized returns.
+    // IEM's N0B ramp as positioned stops over 0-80 dBZ: grey-blue below 10,
+    // light blue to 20, greens to 35, yellow to orange at 40-50, red to dark
+    // red at 50-60, white to magenta at 60-70, purple, then cyan above 75.
     siteRefl: {
-      title: 'base reflectivity (single site)',
-      stops: ['#04e9e7', '#0300f4', '#02fd02', '#008e00', '#fdf802', '#fd9500', '#fd0000', '#f800fd'],
-      lo: 'light', hi: 'hail-sized'
+      title: 'base reflectivity (single site) \u00b7 dBZ',
+      stops: ['#949bb5 0%', '#415b9e 12.5%', '#6fd6e8 23.25%', '#35d65b 27.5%', '#11d518 28.1%',
+        '#08620a 43.75%', '#ead204 50.9%', '#ffe200 51.25%', '#ff8000 62.9%', '#ff0000 63.25%',
+        '#710000 75%', '#ffffff 75.6%', '#e10be3 87.75%', '#b200ff 88.1%', '#6300d6 94.1%',
+        '#05ecf0 94.5%', '#023f40 100%'],
+      ticks: ['0', '20', '40', '60', '80']
     },
+    // IEM's N0S ramp, strongest toward the radar on the left: magenta,
+    // purple, blue, cyan, greens, a grey band near zero, then dark red, red,
+    // pink, pale yellow and orange to brown for the strongest away.
     vel: {
       title: 'storm-relative velocity',
-      stops: ['#00d24a', '#00a03a', '#0d5a24', '#3a3a3a', '#6a0f0f', '#c40000', '#ff2b2b'],
+      stops: ['#fc0084', '#5d0599', '#1717a0', '#2182c3', '#3ae0e3', '#03fa03', '#028302', '#036602',
+        '#8a7281', '#6e0000', '#c30004', '#fa3751', '#ff95d0', '#ffe8a3', '#ff8a4f', '#c0532f', '#670602'],
       lo: 'toward radar', hi: 'away'
     },
     // Reflected sunlight, so the ramp is a real quantity: how much of it came
@@ -1048,12 +1057,21 @@
     $('legendTitle').textContent = key.title;
     const scaled = !!key.stops;
     $('legendScale').hidden = !scaled;
-    $('legendEnds').hidden = !scaled;
+    const ticks = scaled && !!key.ticks;
+    $('legendEnds').hidden = !scaled || ticks;
+    $('legendTicks').hidden = !ticks;
     $('legendNote').hidden = scaled;
     if (scaled) {
       $('legendScale').style.background = 'linear-gradient(90deg,' + key.stops.join(',') + ')';
-      $('legendLo').textContent = key.lo;
-      $('legendHi').textContent = key.hi;
+      $('legendLo').textContent = key.lo || '';
+      $('legendHi').textContent = key.hi || '';
+      if (ticks) {
+        $('legendTicks').replaceChildren(...key.ticks.map((t) => {
+          const span = document.createElement('span');
+          span.textContent = t;
+          return span;
+        }));
+      }
     } else {
       $('legendNote').textContent = key.note;
     }

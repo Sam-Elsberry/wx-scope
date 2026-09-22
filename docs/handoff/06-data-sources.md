@@ -23,9 +23,46 @@ Every one of these cost real debugging time. None is obvious from the docs.
   *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
   but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
   different rendering path and a per-frame cost this app can't justify.
+- **Colours are IEM's own, not the NWS standard ramps.** The palettes are
+  published at `GIS/legends/N0B.gif` and `N0S.gif`. The `N0B` ramp is linear in
+  dBZ (grey below 0, grey-blue 0-10, greens 20-35, yellow 40, red 50-60, white
+  to magenta 60-70, cyan above 75); the key in `radar.js` `LEGENDS` is sampled
+  from those images and matches live tile pixels.
 - `KCRI` is deliberately absent from the site table: it is the Radar Operations
   Center's research testbed, in no public feed, and sits 26 km from downtown
   Oklahoma City — close enough to win "nearest site" for the whole metro.
+
+**US Census Bureau 2024 Gazetteer (offline city/ZIP search #21, offline town labels #19)**
+- Source: `https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip`
+  and `.../2024_Gaz_zcta_national.zip`. Public domain. The places file also
+  carries a `pop` column joined from the Census Population Estimates Program
+  (PEP) city/town estimates, `https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/cities/totals/sub-est2024.csv`
+  (latin-1, SUMLEV 162 rows only — 170/172 consolidated-city rows are skipped
+  rather than guessed at, see the comment on `read_pep_population()`), joined
+  by GEOID = STATE(2)+PLACE(5). CDPs and other places the PEP program does not
+  estimate get an empty `pop` column, not a fabricated one. Refresh yearly with
+  `python3 scripts/build-gazetteer.py <places.zip> <zcta.zip> [sub-est20YY.csv]`,
+  which rewrites `data/gazetteer-places-2024.txt` (955,200 bytes) and
+  `data/gazetteer-zips-2024.txt` (648,729 bytes) — update the filenames/labels
+  throughout and the `PLACES_BYTES`/`ZIPS_BYTES` constants in `js/gazetteer.js`
+  (`tests/gazetteer-search.test.js` asserts they match the files on disk).
+- **Neither file is in `sw.js` `SHELL`.** They are real weather-app data, not
+  shell code, and at ~1.6 MB combined would blow `OFFLINE_SHELL_BYTES` for a
+  feature most sessions never touch. Each is its own priced, user-confirmed,
+  one-time download (`js/gazetteer.js` `download()`), gated the same way the
+  offline-shell save button refuses at the cap (`WX.data.capHit`, no silent
+  fetch-anyway). A successful download is kept in Cache Storage as
+  `wx-gazetteer-2024` (see §9) so it downloads once, not once per session —
+  and search (`location.js`) and town labels (`mapview.js`) share that one
+  places-index download, so whichever feature is used first is the only one
+  that ever has to ask.
+- `file://` never fetches it (no server to ask); `location.js` and
+  `mapview.js` say so instead of offering the download button there.
+- `WX.gazetteer.placesIn(south, west, north, east, minPop)` is the synchronous,
+  in-memory bounding-box query `mapview.js` uses for town labels: no network
+  per pan/zoom, ever. It returns `null` (not `[]`) when the places dataset
+  is not loaded yet, so a caller can tell "nothing in view" apart from
+  "nothing downloaded yet".
 
 **RainViewer (composite reflectivity)**
 - Frame path ids are opaque hexadecimal strings now (historically decimal).
@@ -162,8 +199,10 @@ when available, with a five-second estimate fallback tied to the same request
 occurrence when browsers hide it. Do not change `maxzoom`, adapter bounds, tile
 footprint, or weights independently; remeasure payload and request count first.
 
-**Overpass** — hands out 504s in bursts and takes 4–10 s under load. Three
-mirrors are tried in turn (`OVERPASS_ENDPOINTS`); a failure advances to the next
-rather than asking the same busy server twice, and the chosen index sticks for
-subsequent queries.
+**Overpass (retired, #19)** — town labels used to be a live Overpass query
+(three rotating mirrors, 4–10 s under load, frequent 504s) on every pan/zoom
+past `MIN_LABEL_ZOOM`. They now read the offline Census places index above
+instead — a synchronous local lookup with no per-view network cost at all.
+Overpass is no longer contacted anywhere in the app; `serve.py`'s CSP
+`connect-src` no longer lists its hosts.
 

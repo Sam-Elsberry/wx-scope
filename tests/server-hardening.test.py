@@ -35,9 +35,8 @@ EXPECTED_CONNECT_HOSTS = {
     # Satellite freshness probes are a HEAD via fetch(), so GIBS needs
     # connect-src; its tiles arrive as <img> under img-src.
     "https://gibs.earthdata.nasa.gov",
-    "https://overpass-api.de",
-    "https://overpass.kumi.systems",
-    "https://overpass.osm.jp",
+    # Overpass is gone (#19): town labels read the offline Census places
+    # index at a same-origin path, already covered by 'self'.
 }
 
 

@@ -74,7 +74,8 @@ function harness() {
       checked: false, value: '', disabled: false, style: {},
       clientWidth: id === 'map' ? 1200 : 0, clientHeight: id === 'map' ? 700 : 0,
       classList: { add() {}, remove() {}, toggle() {} },
-      setAttribute(name, value) { this[name] = String(value); }
+      setAttribute(name, value) { this[name] = String(value); },
+      replaceChildren(...kids) { this.children = kids; }
     });
     return elements.get(id);
   }
@@ -208,7 +209,7 @@ function harness() {
 
   const windowObject = { WX, addEventListener() {} };
   vm.runInNewContext(source, {
-    window: windowObject, document: { body: { classList: { toggle() {} } } },
+    window: windowObject, document: { body: { classList: { toggle() {} } }, createElement: () => ({ textContent: '' }) },
     L, URL, Date, Math, Number, Object, Array, Set, Map, String, Promise, console,
     setTimeout: setTimer, clearTimeout: clearTimer, setInterval() { return 1; }, clearInterval() {}
   }, { filename: 'radar.js' });
@@ -513,6 +514,12 @@ async function openSatellite(h, epoch, product) {
   {
     const h = harness();
     await openSite(h, now - 300);
+    // #25: the single-site key is IEM's own N0B ramp, numbered in dBZ.
+    assert.match(h.elements.get('legendTitle').textContent, /dBZ/);
+    assert.strictEqual(h.elements.get('legendTicks').hidden, false, 'dBZ ticks hidden on the site key');
+    assert.deepStrictEqual(h.elements.get('legendTicks').children.map(t => t.textContent),
+      ['0', '20', '40', '60', '80']);
+    assert.strictEqual(h.elements.get('legendEnds').hidden, true, 'word ends shown beside dBZ ticks');
     const verified = h.visibleTiles()[0];
     h.setFetcher(() => site(now - 120));
     const refresh = h.WX.radar.refreshFrame();

@@ -8,10 +8,11 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 | --- | --- |
 | `js/core.js` | `$`, event bus, `WX.state`, localStorage, time-zone formatting, fetch wrappers, data meter + totals + cap, `WX.Poller`, `WX.geo`. |
 | `js/nexrad.js` | WSR-88D site table, nearest-site lookup, `iemId()`. Pure data + maths. |
+| `js/gazetteer.js` | Offline city/ZIP search index and town-label population lookup, built from the US Census Bureau 2024 Gazetteer (`WX.gazetteer`). Two independent, priced, user-confirmed one-time downloads (places, ZIPs), shared by `location.js` search and `mapview.js` town labels; parses and searches/queries only — callers own the UI and the Download confirmation. |
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Nearest-station observation, forecast, hourly strip, **and the time zone everything else formats with**. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry sweep, offline cache, NEW badges, urgent banner, notifications, watchlist. |
-| `js/mapview.js` | Leaflet lifecycle, NWS warning polygons, storm-motion drawing, OSM town labels. |
+| `js/mapview.js` | Leaflet lifecycle, NWS warning polygons, storm-motion drawing, town labels from the offline places index (`WX.gazetteer`, #19 — no per-view network). |
 | `js/viewspend.js` | The pan/zoom spend gate for the raster weather layers (§5.10). Owns the threshold preference, the combined quote across every paid layer, the on-map refusal, and the only place in the app that touches Leaflet `GridLayer` internals. |
 | `js/radar.js` | Products, frame layers, playback, staleness, storm motion, auto-poll, cost estimates. **Largest and trickiest file.** |
 | `js/goes.js` | Independent opt-in GOES overlay: transactional tile admission, recurring view health, age/status, opacity, satellite policy and cost. |

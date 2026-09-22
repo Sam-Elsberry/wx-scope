@@ -1,8 +1,10 @@
 'use strict';
 
 // Additional owned-path safety regressions: malformed alert coordinates must
-// not coerce to (0,0), and paid Overpass labels must pause at the data cap even
-// across debounce/retry boundaries without losing the user's preference.
+// not coerce to (0,0), and offline town labels (#19, WX.gazetteer.placesIn())
+// never touch the network on pan/zoom, only prompt for the one-time places
+// index download when it is not yet loaded, and filter correctly by zoom,
+// bounds and population.
 
 const fs = require('fs');
 const path = require('path');
@@ -101,21 +103,54 @@ const L = {
   geoJSON() { return { getBounds() { return { isValid: () => true }; } }; }
 };
 
-let fetches = 0;
-let responder = async () => ({ ok: true, status: 200, async json() { return { elements: [] }; } });
+// Fake WX.gazetteer (js/gazetteer.js): controllable availability, an
+// in-memory "cache" the town-label path may find for free, and a "download"
+// the test can make succeed, fail, or refuse at the cap — mapview.js must
+// never call anything else on it and never fetch directly for labels.
+let gazAvailable = true;
+let gazReady = false;
+let gazCacheHasData = false;
+let gazPlaces = [];
+let gazDownloadResult = { ok: true };
+let loadFromCacheCalls = 0;
+let downloadCalls = 0;
+const fakeGazetteer = {
+  PLACES_BYTES: 955200,
+  available: () => gazAvailable,
+  ready: kind => kind === 'places' && gazReady,
+  async loadFromCache(kind) {
+    if (kind !== 'places') return false;
+    loadFromCacheCalls++;
+    if (gazCacheHasData) { gazReady = true; return true; }
+    return false;
+  },
+  async download(kind) {
+    if (kind !== 'places') return { ok: false, error: 'unexpected kind' };
+    downloadCalls++;
+    if (gazDownloadResult.ok) { gazReady = true; gazCacheHasData = true; }
+    return gazDownloadResult;
+  },
+  placesIn(south, west, north, east, minPop) {
+    if (!gazReady) return null;
+    return gazPlaces.filter(p =>
+      p.lat >= south && p.lat <= north && p.lon >= west && p.lon <= east && p.pop > minPop);
+  }
+};
+
 const stored = new Map();
 const WX = {
   $(id) { return element(id); }, state: { lat: 39.5, lon: -75.5 }, hasLocation() { return true; },
   data: { capHit: false, cap: 0, capScope: 'today', todayBytes: 0, totalBytes: 0 },
   alerts: { activeFeatures: [] }, escapeHtml(value) { return String(value); },
   fmtBytes(bytes) { return Math.round(bytes / 1024) + ' KB'; },
+  gazetteer: fakeGazetteer,
   store: {
     set(key, value) { stored.set(key, value); return true; },
     bool(key, fallback) { return stored.has(key) ? stored.get(key) === true : fallback; }
   },
   on(type, fn) { (listeners[type] || (listeners[type] = [])).push(fn); },
   emit(type, payload) { for (const fn of listeners[type] || []) fn(payload); },
-  quietFetch() { fetches++; return responder(); }, toast() {}
+  toast() {}
 };
 const windowObject = { WX };
 windowObject.window = windowObject;
@@ -162,85 +197,76 @@ WX.mapview.ensure();
     throw new Error('malformed/non-numeric alert coordinates were coerced into a drawable polygon');
   }
 
-  WX.data.capHit = true;
+  /* ---------- offline town labels (#19): index lookup, never a per-view fetch ---------- */
+  mapZoom = 8;
   WX.mapview.setLabelsEnabled(true);
-  WX.test.scheduleLabels(50);
   await runTimers();
-  if (fetches !== 0 || !/paused/.test(element('labelsStatus').textContent)) {
-    throw new Error('cap-before-debounce still spent an Overpass request');
-  }
-
-  WX.data.capHit = false;
-  WX.emit('data:uncap');
-  await runTimers();
-  if (fetches !== 1 || !WX.test.labelsMaySpend()) {
-    throw new Error('uncap did not resume the enabled town-label preference');
-  }
-
-  for (const malformedPayload of [{}, { elements: {} }]) {
-    now += 4000;
-    const beforeMalformed = fetches;
-    responder = async () => ({ ok: true, status: 200,
-      async json() { return malformedPayload; } });
-    WX.test.scheduleLabels(0);
-    await runTimers();
-    if (fetches !== beforeMalformed + 3 || !/malformed/.test(element('labelsStatus').textContent)) {
-      throw new Error('malformed Overpass success was accepted instead of exhausting safe mirrors');
-    }
-  }
-  // A *successful* Overpass payload can still carry junk elements. Number(null)
-  // and Number('') are both 0, so "finite after coercion" put those labels on
-  // Null Island and counted them as real towns; a null element threw straight
-  // out of the render loop and reported the whole batch as a failure.
-  now += 4000;
-  markerPoints.length = 0;
-  responder = async () => ({ ok: true, status: 200, async json() {
-    return { elements: [
-      { lat: null, lon: null, tags: { name: 'Null Coordinates', population: '9000' } },
-      { lat: '', lon: '', tags: { name: 'Blank Coordinates', population: '9000' } },
-      { lat: '39.5', lon: '-75.5', tags: { name: 'Stringly Typed', population: '9000' } },
-      { lat: 91, lon: -75.5, tags: { name: 'Off The Globe', population: '9000' } },
-      null,
-      { lat: 39.5, lon: -75.5, tags: { name: 'Real Town', population: '9000' } }
-    ] };
-  } });
-  WX.test.scheduleLabels(0);
-  await runTimers();
-  if (markerPoints.length !== 1 || markerPoints[0][0] !== 39.5 || markerPoints[0][1] !== -75.5) {
-    throw new Error('malformed Overpass elements were drawn: ' + JSON.stringify(markerPoints));
-  }
-  if (!/^1 town labeled/.test(element('labelsStatus').textContent)) {
-    throw new Error('malformed elements were counted or aborted the batch: ' +
+  if (loadFromCacheCalls !== 0 || downloadCalls !== 0 ||
+      !/zoom in/.test(element('labelsStatus').textContent)) {
+    throw new Error('below MIN_LABEL_ZOOM still touched the places index: ' +
       element('labelsStatus').textContent);
   }
-  responder = async () => ({ ok: true, status: 200, async json() { return { elements: [] }; } });
+  if (!element('labelsIndexBtn').hidden) throw new Error('the download button showed below the zoom gate');
 
-  // Schedule work, then cap before the debounce fires. The cap handler must
-  // cancel it and abort any live controller without unchecking the preference.
-  now += 4000;
-  const beforeDebounce = fetches;
-  WX.test.scheduleLabels(50);
-  WX.data.capHit = true;
-  WX.emit('data:cap', { capMB: 1, scope: 'today' });
-  await runTimers();
-  if (fetches !== beforeDebounce || !element('labelsToggle').checked) {
-    throw new Error('cap did not cancel debounce or it lost the label preference');
-  }
-
-  WX.data.capHit = false;
-  WX.emit('data:uncap');
-  await runTimers();
-  now += 4000;
-  const beforeFailure = fetches;
-  responder = async () => {
-    WX.data.capHit = true;
-    WX.emit('data:cap', { capMB: 1, scope: 'today' });
-    return { ok: false, status: 500, async json() { return {}; } };
-  };
+  // At a genuine city zoom with no dataset loaded and no local cache hit, the
+  // index must be checked for free exactly once and never fetch anything —
+  // only the Download button (a user press) may ever call download().
+  mapZoom = 11;
+  gazReady = false; gazCacheHasData = false;
   WX.test.scheduleLabels(0);
   await runTimers();
-  if (fetches !== beforeFailure + 1 || timers.size) {
-    throw new Error('cap crossed between Overpass mirrors scheduled another paid retry');
+  if (loadFromCacheCalls !== 1 || downloadCalls !== 0) {
+    throw new Error('checking the local places cache was skipped, or something fetched without a press: ' +
+      JSON.stringify({ loadFromCacheCalls, downloadCalls }));
+  }
+  if (element('labelsIndexBtn').hidden || !/one-time download/.test(element('labelsStatus').textContent) ||
+      !new RegExp(WX.fmtBytes(fakeGazetteer.PLACES_BYTES)).test(element('labelsIndexBtn').textContent)) {
+    throw new Error('the places-index download prompt did not show its exact price: ' +
+      JSON.stringify({ status: element('labelsStatus').textContent, btn: element('labelsIndexBtn').textContent }));
+  }
+
+  // A cap-blocked download must refuse outright, say so, and never mark the
+  // index loaded.
+  gazDownloadResult = { ok: false, capBlocked: true };
+  await element('labelsIndexBtn').onclick();
+  if (downloadCalls !== 1 || gazReady || !/cap/.test(element('labelsStatus').textContent)) {
+    throw new Error('a cap-blocked places-index download was not reported: ' +
+      element('labelsStatus').textContent);
+  }
+  if (!element('labelsIndexBtn').hidden) throw new Error('a cap-blocked download left the button offering a retry');
+
+  // Pressing it for real downloads exactly once, and the current view renders
+  // immediately from the now-loaded index — no second network step.
+  gazDownloadResult = { ok: true };
+  gazPlaces = [
+    { name: 'Realtown', st: 'PA', lat: 39.5, lon: -75.5, pop: 9000 },   // in bounds, over threshold
+    { name: 'Smallville', st: 'PA', lat: 39.6, lon: -75.6, pop: 3000 }, // in bounds, under threshold
+    { name: 'Faraway', st: 'PA', lat: 5, lon: 5, pop: 90000 }           // over threshold, out of bounds
+  ];
+  markerPoints.length = 0;
+  await element('labelsIndexBtn').onclick();
+  if (downloadCalls !== 2) throw new Error('the successful press did not call download() exactly once more');
+  if (markerPoints.length !== 1 || markerPoints[0][0] !== 39.5 || markerPoints[0][1] !== -75.5) {
+    throw new Error('the places index did not filter by bounds and population: ' + JSON.stringify(markerPoints));
+  }
+  if (!/^1 town labeled/.test(element('labelsStatus').textContent)) {
+    throw new Error('a successful render did not report its count: ' + element('labelsStatus').textContent);
+  }
+
+  // A session where the index was already downloaded (e.g. via the search
+  // box) must render immediately with no cache probe and no download at all.
+  loadFromCacheCalls = 0; downloadCalls = 0;
+  WX.mapview.setLabelsEnabled(false);
+  WX.mapview.setLabelsEnabled(true);
+  await runTimers();
+  if (loadFromCacheCalls !== 0 || downloadCalls !== 0 || !element('labelsIndexBtn').hidden) {
+    throw new Error('an already-loaded index still probed the cache or prompted for a download');
+  }
+
+  // Turning the toggle off clears the layer and the status line.
+  WX.mapview.setLabelsEnabled(false);
+  if (element('labelsStatus').textContent !== '') {
+    throw new Error('disabling labels left a stale status message');
   }
 
   /* ---------- the basemap has to be asked for, and has to obey the cap ----------
@@ -362,7 +388,7 @@ WX.mapview.ensure();
     throw new Error('asynchronous renderer startup failure exposed a black surface');
   }
 
-  console.log('PASS strict alert geometry, strict town elements, cap-safe labels, ' +
+  console.log('PASS strict alert geometry, offline places-index town labels, ' +
     'and priced/cap-aware basemap loading');
 })().catch(error => {
   console.error('FAIL ' + error.message);

@@ -26,11 +26,13 @@ ROOT = Path(__file__).resolve().parent
 # The app deliberately remains usable when index.html is opened directly from
 # file://, so this policy is an HTTP response header rather than a meta tag.
 # connect-src is the complete allowlist used by the application: six primary
-# API/tile hosts plus the three Overpass fallbacks. GIBS is listed because the
-# satellite freshness probe is a HEAD via fetch(); its tiles arrive as <img>
-# and are covered by img-src. A configured identifying
-# geocoder proxy must be exposed at a same-origin path; `connect-src 'self'`
-# permits it without allowing arbitrary persisted hosts to widen this policy.
+# API/tile hosts. GIBS is listed because the satellite freshness probe is a
+# HEAD via fetch(); its tiles arrive as <img> and are covered by img-src.
+# Overpass is no longer contacted at all (#19: town labels now read the
+# offline Census places index, data/gazetteer-places-2024.txt, a same-origin
+# path already covered by 'self'). A configured identifying geocoder proxy
+# must be exposed at a same-origin path; `connect-src 'self'` permits it
+# without allowing arbitrary persisted hosts to widen this policy.
 CSP = (
     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
     "style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; "
@@ -38,9 +40,7 @@ CSP = (
     "script-src 'self'; "
     "connect-src 'self' https://api.weather.gov https://api.rainviewer.com "
     "https://mesonet.agron.iastate.edu https://tiles.openfreemap.org "
-    "https://gibs.earthdata.nasa.gov "
-    "https://overpass-api.de https://overpass.kumi.systems "
-    "https://overpass.osm.jp; "
+    "https://gibs.earthdata.nasa.gov; "
     "img-src 'self' data: blob: https:; worker-src 'self' blob:"
 )
 # The diagnostic's responsive-layout probe is a same-origin srcdoc frame.
