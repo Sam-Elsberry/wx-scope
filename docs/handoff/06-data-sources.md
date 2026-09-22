@@ -23,6 +23,11 @@ Every one of these cost real debugging time. None is obvious from the docs.
   *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
   but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
   different rendering path and a per-frame cost this app can't justify.
+- **Colours are IEM's own, not the NWS standard ramps.** The palettes are
+  published at `GIS/legends/N0B.gif` and `N0S.gif`. The `N0B` ramp is linear in
+  dBZ (grey below 0, grey-blue 0-10, greens 20-35, yellow 40, red 50-60, white
+  to magenta 60-70, cyan above 75); the key in `radar.js` `LEGENDS` is sampled
+  from those images and matches live tile pixels.
 - `KCRI` is deliberately absent from the site table: it is the Radar Operations
   Center's research testbed, in no public feed, and sits 26 km from downtown
   Oklahoma City — close enough to win "nearest site" for the whole metro.
