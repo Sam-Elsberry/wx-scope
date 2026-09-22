@@ -53,7 +53,7 @@
 <script id="selftestBootstrap">
 (function () {
   'use strict';
-  const EXPECTED_SHELL_BUILD = 48;
+  const EXPECTED_SHELL_BUILD = 49;
   const MODULES = ['core', 'nexrad', 'location', 'conditions', 'alerts', 'mapview', 'radar', 'goes']
     .map(name => 'js/' + name + '.js');
   const nonce = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
@@ -665,7 +665,7 @@ window.__runWxSelftest = function () {
     'sunRow', 'sunRise', 'sunSet', 'sunState',
     'histSlider', 'histPlayBtn', 'histPrevBtn', 'histNextBtn'
   ];
-  const JS_FILES = ['core', 'nexrad', 'gazetteer', 'location', 'conditions', 'alerts', 'mapview', 'radar', 'goes', 'ui']
+  const JS_FILES = ['mapgl', 'core', 'nexrad', 'gazetteer', 'location', 'conditions', 'alerts', 'mapview', 'viewspend', 'radar', 'goes', 'ui']
     .map(n => 'js/' + n + '.js');
   // The worker explicitly bypasses this query parameter; it is not enough for
   // the caller to request no-store because shell matching normally ignores the
@@ -728,8 +728,7 @@ window.__runWxSelftest = function () {
       const names = src.map(s => s.getAttribute('src'));
       const undeferred = src.filter(s => !s.hasAttribute('defer')).map(s => s.getAttribute('src'));
       if (undeferred.length) return 'not deferred: ' + undeferred.join(', ');
-      const want = ['vendor/leaflet.js', 'vendor/maplibre-gl.js',
-        'vendor/leaflet-maplibre-gl.js'].concat(JS_FILES);
+      const want = ['vendor/maplibre-gl.js'].concat(JS_FILES);
       return eq(names.join(' '), want.join(' '));
     });
 
@@ -741,12 +740,12 @@ window.__runWxSelftest = function () {
         ? null : 'OpenFreeMap source, local style, or CARTO removal is incomplete';
     });
 
-    test('MapLibre runtimes load before the app modules', () => {
+    test('MapLibre and its adapter load before the app modules', () => {
       const scriptNames = Array.from(doc.querySelectorAll('script[src]'))
         .map(s => s.getAttribute('src'));
-      return scriptNames.slice(0, 3).join(' ') ===
-        'vendor/leaflet.js vendor/maplibre-gl.js vendor/leaflet-maplibre-gl.js'
-        ? null : 'MapLibre runtime order is wrong';
+      return scriptNames.slice(0, 2).join(' ') === 'vendor/maplibre-gl.js js/mapgl.js' &&
+        !scriptNames.some(n => /leaflet/i.test(n))
+        ? null : 'MapLibre runtime order is wrong, or Leaflet is still loaded';
     });
 
     test('usage is synchronously flushed on pagehide and when hidden', () => {

@@ -30,11 +30,10 @@ if not defined PY_CMD (
   echo   Interpreter errors:
   type "%PY_CHECK_LOG%"
   echo.
-  echo   You do not actually need it: open index.html in this folder directly
-  echo   for weather. App install and the offline copy need a server, and some
-  echo   browsers also block the street basemap when the page is opened as a file.
+  echo   There is no fallback without it: opening index.html directly (file://)
+  echo   is not supported, so a working Python 3.7+ interpreter is required.
   echo.
-  echo   To use a server instead, install Python 3.7 or newer from
+  echo   Install Python 3.7 or newer from
   echo   https://python.org
   echo   and run this file again.
   echo.

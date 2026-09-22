@@ -45,8 +45,8 @@ const mapHandlers = Object.create(null);
 let mapZoom = 11;
 let mapCenter = { lat: 39.5, lng: -75.5 };
 let mapOptions = null;
-let basemapOptions = null;
-let leafletKeyboardHandler = null;
+let basemapSource = null;
+let basemapBefore = null;
 const removedLayers = [];
 const fakeMap = {
   setView(center, zoom) {
@@ -62,40 +62,42 @@ const fakeMap = {
   getZoom() { return mapZoom; },
   getBounds() { return { getSouth: () => 39, getWest: () => -76, getNorth: () => 40, getEast: () => -75 }; },
   getCenter() { return { lat: mapCenter.lat, lng: mapCenter.lng }; }, remove() {},
-  removeLayer(layer) { removedLayers.push(layer); }
+  removeLayer(layer) { removedLayers.push(layer); },
+  // mapgl.js (#22): the basemap is a vector source plus style layers added to
+  // the one MapLibre map, placed below the satellite pane.
+  getMaplibreMap() { return fakeGl; },
+  whenReady(fn) { fn(); return this; },
+  beforeIdFor(pane) { return pane === 'basemapPane' ? 'wx-pane-satellite' : undefined; }
 };
 
 // The basemap is the app's most expensive source, so the test needs a real
-// enough MapLibre stand-in to count how many times it is actually constructed.
+// enough MapLibre stand-in to count how many times it is actually added.
 let basemapBuilds = 0;
 let basemapFails = false;
-let glHandlers = Object.create(null);
-function fakeGlMap() {
-  glHandlers = Object.create(null);
-  return { on(type, fn) { glHandlers[type] = fn; }, remove() {} };
-}
+const glHandlers = Object.create(null);
+const glSources = new Map();
+const glLayers = new Set();
+const fakeGl = {
+  on(type, fn) { glHandlers[type] = fn; },
+  addSource(id, spec) {
+    if (basemapFails) throw new Error('renderer unavailable');
+    if (glSources.has(id)) throw new Error('source ' + id + ' added twice');
+    glSources.set(id, spec);
+    if (id === 'openmaptiles') { basemapBuilds++; basemapSource = spec; }
+  },
+  addLayer(layer, before) { glLayers.add(layer.id); if (/^basemap-/.test(layer.id)) basemapBefore = before; },
+  getLayer(id) { return glLayers.has(id) ? { id } : undefined; },
+  removeLayer(id) { glLayers.delete(id); },
+  getSource(id) { return glSources.get(id); },
+  removeSource(id) { glSources.delete(id); }
+};
 function layer() { return { addTo() { return this; }, clearLayers() {}, setLatLng() { return this; },
   bindTooltip() { return this; } }; }
 const markerPoints = [];
 const L = {
   map(id, options) {
     mapOptions = options;
-    // Fidelity-level stand-in for Leaflet's document listener: only install
-    // the competing pan behavior when the app failed to disable it.
-    if (!options || options.keyboard !== false) {
-      leafletKeyboardHandler = event => {
-        if (event.key === 'ArrowRight') mapCenter.lng += 1;
-        if (event.key === 'ArrowLeft') mapCenter.lng -= 1;
-      };
-    }
     return fakeMap;
-  },
-  maplibreGL(options) {
-    basemapOptions = options;
-    if (basemapFails) throw new Error('renderer unavailable');
-    basemapBuilds++;
-    const gl = fakeGlMap();
-    return { addTo() { return this; }, getMaplibreMap() { return gl; } };
   },
   circleMarker(point) { markerPoints.push(point); return layer(); },
   layerGroup() { return layer(); }, polygon() { return layer(); },
@@ -167,16 +169,13 @@ WX.on('map:viewsettled', () => { settledEvents++; });
 WX.mapview.ensure();
 
 (async () => {
-  if (!mapOptions || mapOptions.minZoom !== 4 || mapOptions.keyboard !== false) {
-    throw new Error('map did not enforce weather zoom 4 or reserve keyboard ownership for WX-SCOPE');
+  if (!mapOptions || mapOptions.minZoom !== 4 || typeof mapOptions.transformRequest !== 'function') {
+    throw new Error('map did not enforce weather zoom 4 or route basemap requests through accounting');
   }
-  if (!basemapOptions || basemapOptions.minZoom !== 3 || basemapOptions.maxZoom !== 16) {
-    throw new Error('MapLibre bounds do not match Leaflet\'s one-zoom camera offset');
-  }
-  const centerBeforeHistoryKey = JSON.stringify(fakeMap.getCenter());
-  if (leafletKeyboardHandler) leafletKeyboardHandler({ key: 'ArrowRight' });
-  if (JSON.stringify(fakeMap.getCenter()) !== centerBeforeHistoryKey) {
-    throw new Error('a focused map panned while WX-SCOPE owned the history key');
+  // Keyboard ownership (no MapLibre keyboard handler) is pinned in mapgl.test.js.
+  if (!basemapSource || basemapSource.maxzoom !== 8 || basemapSource.collectResourceTiming !== true ||
+      basemapBefore !== 'wx-pane-satellite') {
+    throw new Error('basemap source is not capped at z8, lacks resource timing, or is not under the weather panes');
   }
   mapZoom = 4;
   WX.mapview.zoomBy(-1);
@@ -382,7 +381,7 @@ WX.mapview.ensure();
   basemapFails = false;
   WX.mapview.loadBasemapHere();
   if (typeof glHandlers.error !== 'function') throw new Error('MapLibre startup errors are not observed');
-  glHandlers.error();
+  glHandlers.error({ sourceId: 'openmaptiles' });
   if (basemapGate.hidden || !/unavailable/.test(element('basemapGateTitle').textContent) ||
       element('basemapStateTag').textContent !== 'unavailable') {
     throw new Error('asynchronous renderer startup failure exposed a black surface');

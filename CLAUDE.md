@@ -9,9 +9,11 @@ how to change the app without breaking it.
 
 - **No build step, framework, bundler or CDN.** Plain `<script defer>` files in
   dependency order, each an IIFE on `window.WX`. Vendored libs live in `vendor/`.
-- **No ES modules.** The app must open by double-clicking `index.html`
-  (`file://`), and browsers refuse `type="module"` there.
-- **`file://` keeps weather features even without the vector basemap.**
+- **Launch it with `run.cmd` or `python serve.py <port>`.** Double-clicking
+  `index.html` (`file://`) is no longer supported (#22): the map is one
+  MapLibre instance (`js/mapgl.js` gives it a Leaflet-shaped API) and needs
+  WebGL and MapLibre's blob worker. ES modules would now work, but stay with
+  the IIFE convention above.
 - **Desktop only.** No phone layout.
 - **Nothing spends data without the user asking.** Every fetch needs a visible
   trigger, a cost estimate shown first, and a DATA-panel row.

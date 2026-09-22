@@ -57,7 +57,9 @@ Every one of these cost real debugging time. None is obvious from the docs.
   places-index download, so whichever feature is used first is the only one
   that ever has to ask.
 - `file://` never fetches it (no server to ask); `location.js` and
-  `mapview.js` say so instead of offering the download button there.
+  `mapview.js` say so instead of offering the download button there. (#22
+  dropped `file://` support for the app as a whole; this guard predates that
+  and is now moot in practice, but the code hasn't been touched.)
 - `WX.gazetteer.placesIn(south, west, north, east, minPop)` is the synchronous,
   in-memory bounding-box query `mapview.js` uses for town labels: no network
   per pan/zoom, ever. It returns `null` (not `[]`) when the places dataset
@@ -77,8 +79,8 @@ Every one of these cost real debugging time. None is obvious from the docs.
   contain radar images from different times. Captions/readouts call it a
   generation time, and storm motion labels speed/arrival as approximate and
   repeats the constituent-time uncertainty. Do not regress to “scan time.”
-- The app requests **512px** tiles with Leaflet's `tileSize` still at 256 (a
-  retina trick for sharper upscaling). Measured: 84–92 KB over active weather,
+- The app requests **512px** tiles with the layer's declared `tileSize` still
+  at 256 (a retina trick for sharper upscaling). Measured: 84–92 KB over active weather,
   1.1 KB over clear sky, against ~27 KB for the 256px equivalent.
 - **256px is available as an opt-in data saver** (#17), off by default. The size
   is a path segment, so the only thing that changes is the URL template — but it
@@ -104,8 +106,9 @@ Every one of these cost real debugging time. None is obvious from the docs.
   opacity zero and may commit only after the visible tile cycle has at least one
   success and a 50% success ratio. The previous dated layer stays authoritative
   until then.
-- Leaflet starts a new `loading` → `load` cycle after every pan/zoom/location
-  move. Health is therefore per cycle, not a one-time admission check. An
+- `js/mapgl.js` starts a new `loading` → `load` cycle after every
+  pan/zoom/location move. Health is therefore per cycle, not a one-time
+  admission check. An
   all-error later view must say no usable tiles loaded; a partial view must name
   its failed count; a later healthy cycle clears the warning.
 - A candidate is globally owned while pending. Band/satellite supersession,
@@ -169,15 +172,17 @@ same-origin **non-root** path such as `/nominatim` and store it with
 `localStorage.setItem('wxscope.geocoderEndpoint', JSON.stringify('/nominatim'))`,
 or define `window.WX_NOMINATIM_ENDPOINT` in a same-origin external configuration
 script. (The production CSP disallows inline bootstrap scripts.) Cross-origin
-configured proxies are rejected for served HTTP(S) builds; `file://` may use an
-explicit HTTPS identifying proxy because it has no same-origin server path.
+configured proxies are rejected for served HTTP(S) builds; `file://` (unsupported
+since #22, so this is historical) could use an explicit HTTPS identifying proxy
+because it had no same-origin server path.
 Credentials, query/hash-bearing endpoints, the public origin itself and `/` are
 rejected. The browser-side queue is defense in depth, not the deployment-wide
 policy control. Don't make search type-ahead or restore automatic reverse lookup.
 
 **Provider identity/distribution** — OpenFreeMap, OpenMapTiles,
 OpenStreetMap/ODbL, RainViewer and IEM/NWS credits are always visible and linked.
-Leaflet, MapLibre GL, and the Leaflet binding licenses live under `vendor/`.
+MapLibre GL's license lives under `vendor/` (Leaflet and its MapLibre binding
+were removed in #22; the app is one MapLibre instance behind `js/mapgl.js`).
 OpenFreeMap's public service is keyless and registration-free. RainViewer's free API is personal/educational/
 small-community only; the owner confirmed personal, educational, low-volume
 use. Commercial/high-volume use needs owner-negotiated terms or a replacement.
@@ -186,13 +191,13 @@ accepted direct browser access to preserve portable copy-and-open/hotspot use.
 Do not add a proxy unless that portability requirement changes, and do not
 pretend the ordinary browser User-Agent provides application identity.
 
-**OpenFreeMap basemap** — MapLibre GL 5.24.0 and the Leaflet binding 0.1.3 are
-vendored because CDN dependencies would break the offline shell. `mapview.js`
-uses a local label-free style and caps the OpenMapTiles source at z8, then
-overzooms it: regional roads and water are enough radar context, while full z11
-vector detail made one view too expensive for hotspot use. The binding's camera
-is one zoom below Leaflet and its vector footprint is 512px; the exact sampled
-means/ceilings and mapping are in §5.10. The current source-z3 ceiling is 640 KB
+**OpenFreeMap basemap** — MapLibre GL 5.24.0 is vendored because CDN
+dependencies would break the offline shell. `mapview.js` uses a local
+label-free style and caps the OpenMapTiles source at z8, then overzooms it:
+regional roads and water are enough radar context, while full z11 vector
+detail made one view too expensive for hotspot use. `js/mapgl.js`'s camera is
+one zoom below the app's displayed zoom and its vector footprint is 512px; the
+exact sampled means/ceilings and mapping are in §5.10. The current source-z3 ceiling is 640 KB
 because a 535,514-byte compressed tile was observed; using the former flat
 280 KB z8 ceiling underquoted the broadest view. MapLibre worker timing is used
 when available, with a five-second estimate fallback tied to the same request
