@@ -148,6 +148,12 @@ function harness() {
   const events = new Map();
   let fetcher = async () => { throw new Error('no fetch response installed'); };
   const fetchUrls = [];
+  // #20: the composite also asks IEM for its US scan listing. These tests are
+  // about RainViewer's lifecycle, so by default IEM answers 404 (the "IEM
+  // unavailable, RainViewer everywhere" case) and its requests are counted
+  // separately; tests/radar-regional.test.js covers the hybrid itself.
+  let iemFetcher = async () => response({}, { ok: false, status: 404 });
+  const iemUrls = [];
   const pollers = [];
   let pollCheck;
   let timerSeq = 0;
@@ -214,7 +220,11 @@ function harness() {
       events.get(name).push(fn);
     },
     emit(name, value) { for (const fn of (events.get(name) || []).slice()) fn(value); },
-    async trackedFetch(url) { fetchUrls.push(url); return fetcher(url); },
+    async trackedFetch(url) {
+      if (/\/json\/radar\.py\?/.test(url)) { iemUrls.push(url); return iemFetcher(url); }
+      fetchUrls.push(url);
+      return fetcher(url);
+    },
     test: {}
   };
 
@@ -227,8 +237,9 @@ function harness() {
   WX.radar.initUI();
 
   return {
-    WX, elements, tileLayers, fetchUrls, pollers,
+    WX, elements, tileLayers, fetchUrls, iemUrls, pollers,
     setFetcher(next) { fetcher = next; },
+    setIemFetcher(next) { iemFetcher = next; },
     poll() { return pollCheck(); },
     fireTimer(ms) {
       const entry = Array.from(timers.entries()).find(([, timer]) => timer.ms === ms);

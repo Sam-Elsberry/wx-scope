@@ -234,7 +234,14 @@ window.WX = window.WX || {};
     // ceilings. IEM TLX N0B/N0S tiles averaged 5.8 KB. OpenFreeMap varies
     // sharply by source zoom, so tileBytesFor() replaces this z8 fallback with
     // the per-zoom sample table below whenever a planet tile names its zoom.
-    { key: 'iem', label: 'IEM', match: /mesonet\.agron\.iastate\.edu/, tile: 6 * 1024, measurable: false },
+    // IEM's US composite (#20) is a separate learned bucket for the same
+    // reason RainViewer's 256px tiles are: its tiles are not the single-site
+    // ones. Only its timestamped layer is ever requested. One displayed
+    // composite tile is four of these requests; 212 of them sampled over
+    // active weather on 2026-09-23 averaged 7.4 KB (max 46.7 KB).
+    { key: 'iem', label: 'IEM', match: /mesonet\.agron\.iastate\.edu/, tile: 6 * 1024, measurable: false,
+      variants: [{ id: 'comp', label: 'IEM composite', tile: 8 * 1024,
+                   match: /\/ridge::[A-Z]{2}COMP-N0Q-\d{12}\// }] },
     { key: 'openfreemap', label: 'basemap', match: /tiles\.openfreemap\.org/, tile: 88 * 1024, measurable: false },
     { key: 'nws', label: 'NWS', match: /api\.weather\.gov/ },
     { key: 'nominatim', label: 'Nominatim', match: /nominatim/ },
@@ -297,8 +304,8 @@ window.WX = window.WX || {};
 
   /* ---------- measurement buckets ----------
      A learned average belongs to the tile *size*, not only to the host, so the
-     records in `tileBytesV2` are keyed by source or by `source@variant`. Only
-     the RainViewer composite has variants today. `sourceFor()` is deliberately
+     records in `tileBytesV2` are keyed by source or by `source@variant`.
+     RainViewer's 256px tiles and IEM's US composite (#20) are variants. `sourceFor()` is deliberately
      untouched: attribution in the DATA panel is per host, and splitting it
      would invent a second provider the user never chose. */
   function variantFor(src, url) {

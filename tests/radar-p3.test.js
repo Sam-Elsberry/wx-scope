@@ -8,7 +8,7 @@ const path = require('path');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'radar.js'), 'utf8');
 
-const pollStart = source.indexOf("const j = frames.findIndex(f => f.time === frameEpoch);");
+const pollStart = source.indexOf("const j = frames.findIndex(f => frameKey(f) === shownKey);");
 const maxWrite = source.indexOf("$('histSlider').max = frames.length - 1;", pollStart);
 const valueWrite = source.indexOf("$('histSlider').value = j;", pollStart);
 if (pollStart < 0 || maxWrite < 0 || valueWrite < 0 || maxWrite > valueWrite) {

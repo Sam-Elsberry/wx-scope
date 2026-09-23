@@ -7,7 +7,7 @@
 
    Bump SHELL_BUILD whenever a shell file changes. */
 
-const SHELL_BUILD = 56;
+const SHELL_BUILD = 57;
 const REGISTRATION_SCOPE = self.registration && self.registration.scope
   ? self.registration.scope : self.location.origin + '/';
 // Cache Storage is origin-global. Encoding the full registration scope keeps
@@ -97,7 +97,9 @@ const receiptPorts = new Set();
 // Reserve the worst plausible in-flight asset before requesting it. Completed
 // bodies replace that estimate with decoded bytes plus header overhead. The
 // fallback bounds are checked against the files on disk by shell-budget.test.
-const SHELL_ASSET_FALLBACK = 192 * 1024;
+// 256 KB since #20: js/radar.js (about 180 KB with the IEM hybrid) passed the
+// old 192 KB bound once the test's 10% margin is applied.
+const SHELL_ASSET_FALLBACK = 256 * 1024;
 const SHELL_LARGE_FALLBACK = 1200 * 1024;
 const SHELL_HEADER_BYTES = 1024;
 function assetFallback(source) {

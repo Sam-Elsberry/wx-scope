@@ -375,8 +375,20 @@
     protocolAdded = true;
   }
 
+  /* `url` is a {z}/{x}/{y} template, or a function (z, x, y) returning a
+     tile plan (#20). A plan is either a URL string or
+       { size, parts: [{ url, x, y, w, h, clip }] }
+     which fetches every part, draws each into a size x size canvas at its
+     rectangle (in order, so later parts cover earlier ones) and hands MapLibre
+     the result as one tile. `clip`, when present, is a list of [x, y, w, h]
+     rectangles the part is confined to. radar.js uses it to stitch IEM's
+     composite from its four child tiles and to draw the seam where a tile
+     straddles IEM's coverage. Every part is charged to the meter as its own
+     request, and the tile is one outcome: if any part fails, the whole tile is
+     a `tileerror`, never a half-drawn picture. */
   function TileLayer(url, options) {
-    this._url = String(url);
+    this._planFn = typeof url === 'function' ? url : null;
+    this._url = this._planFn ? '' : String(url);
     this.options = Object.assign({ minZoom: 0, maxZoom: 18, opacity: 1, pane: 'tilePane' }, options);
     this._id = nextId('tiles');
     this._opacity = Number(this.options.opacity);
@@ -495,12 +507,16 @@
       }, 0);
     },
 
-    async _loadTile(z, x, y, signal) {
-      await this._gate(signal);
-      if (signal && signal.aborted) throw abortError();
-      if (!this._map) throw abortError();
-      const url = this._tileUrl(z, x, y);
-      this._begin();
+    _plan(z, x, y) {
+      if (!this._planFn) return { url: this._tileUrl(z, x, y) };
+      const plan = this._planFn(z, x, y);
+      if (typeof plan === 'string') return { url: plan };
+      if (plan && Array.isArray(plan.parts) && plan.parts.length) return plan;
+      throw new Error('no tile plan');
+    },
+
+    // One request, charged once. Throws on an HTTP error after charging it.
+    async _fetchBytes(url, signal) {
       const WX = window.WX;
       const occurrence = WX && WX.beginTileOccurrence ? WX.beginTileOccurrence(url) : null;
       let charged = false;
@@ -514,19 +530,64 @@
         WX.recordTileTraffic(url, cacheHit ? 0 : (Number.isFinite(len) && len > 0 ? len : 0), NaN,
           occurrence, true, cacheHit === true ? true : undefined);
       };
+      const res = await fetch(url, { signal: signal, credentials: 'omit' });
+      let len = NaN;
+      try { len = parseInt(res.headers.get('content-length'), 10); } catch (e) { len = NaN; }
+      // An error page still crossed the wire.
+      if (!res.ok) { charge(len, false); throw new Error('HTTP ' + res.status); }
+      const bytes = await res.arrayBuffer();
+      charge(len, servedFromCache(url));
+      return bytes;
+    },
+
+    // Every part is requested at once, and every part that answers is charged
+    // even when a sibling fails: its bytes crossed the wire regardless.
+    async _compose(plan, signal) {
+      const size = plan.size || 512;
+      const settled = await Promise.allSettled(plan.parts.map(async part => {
+        const bytes = await this._fetchBytes(part.url, signal);
+        return createImageBitmap(new Blob([bytes]));
+      }));
+      const failed = settled.find(s => s.status === 'rejected');
+      if (failed) throw failed.reason;
+      const canvas = makeCanvas(size);
+      const ctx = canvas.getContext('2d');
+      plan.parts.forEach((part, i) => {
+        ctx.save();
+        if (Array.isArray(part.clip)) {
+          ctx.beginPath();
+          for (const r of part.clip) ctx.rect(r[0], r[1], r[2], r[3]);
+          ctx.clip();
+        }
+        ctx.drawImage(settled[i].value, part.x || 0, part.y || 0, part.w || size, part.h || size);
+        ctx.restore();
+      });
+      return createImageBitmap(canvas);
+    },
+
+    async _loadTile(z, x, y, signal) {
+      await this._gate(signal);
+      if (signal && signal.aborted) throw abortError();
+      if (!this._map) throw abortError();
+      let plan;
+      try { plan = this._plan(z, x, y); } catch (e) { plan = { url: '', error: e }; }
+      const url = plan.url || (plan.parts ? plan.parts[0].url : '');
+      this._begin();
       try {
-        const res = await fetch(url, { signal: signal, credentials: 'omit' });
-        let len = NaN;
-        try { len = parseInt(res.headers.get('content-length'), 10); } catch (e) { len = NaN; }
-        // An error page still crossed the wire.
-        if (!res.ok) { charge(len, false); throw new Error('HTTP ' + res.status); }
-        const bytes = await res.arrayBuffer();
-        charge(len, servedFromCache(url));
-        // Decoded here, not by MapLibre, so an undecodable body is this
-        // layer's tileerror rather than a tile `tileload` already counted.
-        const data = typeof createImageBitmap === 'function'
-          ? await createImageBitmap(new Blob([bytes]))
-          : bytes;
+        if (plan.error) throw plan.error;
+        let data;
+        if (plan.parts) {
+          // A composed tile needs a canvas; without one it cannot be drawn.
+          if (typeof createImageBitmap !== 'function') throw new Error('composed tiles need createImageBitmap');
+          data = await this._compose(plan, signal);
+        } else {
+          const bytes = await this._fetchBytes(url, signal);
+          // Decoded here, not by MapLibre, so an undecodable body is this
+          // layer's tileerror rather than a tile `tileload` already counted.
+          data = typeof createImageBitmap === 'function'
+            ? await createImageBitmap(new Blob([bytes]))
+            : bytes;
+        }
         this._cycleOutcomes++;
         this.fire('tileload', { url: url });
         return { data: data };
@@ -545,6 +606,14 @@
       }
     }
   });
+
+  function makeCanvas(size) {
+    if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(size, size);
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    return c;
+  }
 
   function servedFromCache(url) {
     try {

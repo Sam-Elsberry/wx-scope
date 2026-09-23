@@ -257,7 +257,10 @@ async function sample(core, url, bytes) {
 /* ---- 4. radar.js wires the size, the price and the teardown together ---- */
 {
   // The URL template is the only place the size reaches the wire.
-  assert.ok(/reflMeta\.host \+ frame\.path \+ '\/' \+ compositeTilePx\(\)/.test(radarSource),
+  // #20: tiles are planned per tile now, but the size is still bound once,
+  // when the frame's layer is built, and reaches every RainViewer URL.
+  assert.ok(/const host = reflMeta\.host, px = compositeTilePx\(\);/.test(radarSource) &&
+    /return host \+ frame\.path \+ '\/' \+ px \+ '\/'/.test(radarSource),
     'the composite tile URL no longer follows the selected tile size');
   assert.ok(!/'\/512\/\{z\}/.test(radarSource), 'a hard-coded 512px tile path survived');
 
@@ -301,7 +304,7 @@ async function sample(core, url, bytes) {
     'a deliberate size change is not treated as the manual action it is');
 
   // The toggle is a visible trigger, so it carries a price (ground rules §2).
-  assert.ok(/renderSaverNote\(radarTiles\)/.test(radarSource),
+  assert.ok(/renderSaverNote\(\)/.test(radarSource) && /function renderSaverNote\(\)/.test(radarSource),
     'the data-saver control no longer quotes before it is used');
   assert.ok(/Switching discards every cached frame and reloads this one/.test(radarSource),
     'the control does not say what switching costs');

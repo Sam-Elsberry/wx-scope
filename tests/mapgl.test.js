@@ -207,6 +207,24 @@ class FakeBlob {
   constructor(parts) { this.parts = parts; }
 }
 
+// A canvas that records what a composed tile draws (#20).
+const canvases = [];
+class FakeCanvas {
+  constructor(w, h) {
+    this.width = w; this.height = h; this.ops = [];
+    canvases.push(this);
+  }
+  getContext() {
+    const ops = this.ops;
+    return {
+      save() { ops.push(['save']); }, restore() { ops.push(['restore']); },
+      beginPath() { ops.push(['beginPath']); }, clip() { ops.push(['clip']); },
+      rect(x, y, w, h) { ops.push(['rect', x, y, w, h]); },
+      drawImage(img, x, y, w, h) { ops.push(['draw', img.src, x, y, w, h]); }
+    };
+  }
+}
+
 /* ---------------------------------------------------------------------- *
  * Fake WX (only the tile-accounting hooks mapgl.js calls)
  * ---------------------------------------------------------------------- */
@@ -240,6 +258,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'mapgl.js'),
   fetch: fetch,
   createImageBitmap: createImageBitmap,
   Blob: FakeBlob,
+  OffscreenCanvas: FakeCanvas,
   DOMException: DOMException,
   AbortController: AbortController,
   setTimeout: setTimeout,
@@ -614,8 +633,89 @@ let map2, gl2, tilesLayerId, satLayerId;
   eq(created.added, false, 'clearLayers() did not remove the Marker created for the circleMarker');
 }
 
+/* ---------------------------------------------------------------------- *
+ * 12. composed tiles (#20): a per-tile plan, several parts, one outcome
+ * ---------------------------------------------------------------------- */
+{
+  const plans = [];
+  const composed = L.tileLayer((z, x, y) => {
+    plans.push([z, x, y]);
+    if (x === 0) return 'https://rv.test/' + z + '/' + x + '/' + y + '.png';
+    return {
+      size: 512,
+      parts: [
+        { url: 'https://rv.test/' + z + '/' + x + '/' + y + '.png', x: 0, y: 0, w: 512, h: 512 },
+        { url: 'https://iem.test/a.png', x: 0, y: 0, w: 256, h: 256, clip: [[0, 0, 300, 512]] },
+        { url: 'https://iem.test/b.png', x: 256, y: 0, w: 256, h: 256, clip: [[0, 0, 300, 512]] }
+      ]
+    };
+  }, { maxNativeZoom: 7 });
+  composed.addTo(map2);
+  const id = gl2._layerOrder.find(l => !String(l).startsWith('wx-pane-') && gl2.getSource(l) &&
+    gl2.getSource(l).maxzoom === 7);
+  ok(id, 'the plan-driven tile layer was not added');
+  const events = [];
+  composed.on('tileload', e => events.push('tileload:' + e.url));
+  composed.on('tileerror', () => events.push('tileerror'));
+  fetchImpl = url => Promise.resolve({
+    ok: true, status: 200,
+    headers: { get: name => name === 'content-length' ? (url.includes('iem') ? null : '4000') : null },
+    arrayBuffer: () => Promise.resolve(new ArrayBuffer(8))
+  });
+  createImageBitmapImpl = blobOrCanvas => Promise.resolve(blobOrCanvas instanceof FakeCanvas
+    ? { composedFrom: blobOrCanvas } : { src: 'bitmap' });
+
+  // A plan that is a plain URL behaves exactly like a template tile.
+  const beforeFetch = fetchCalls.length;
+  await protocolFn({ url: 'wxtile://' + id + '/7/0/5' }, new AbortController());
+  eq(fetchCalls.length, beforeFetch + 1, 'a string plan did not fetch exactly its URL');
+  eq(fetchCalls[beforeFetch].url, 'https://rv.test/7/0/5.png');
+
+  // A composed plan: every part fetched and charged once, drawn in order,
+  // clipped where asked, and handed over as one tile.
+  const beforeRec = wxCalls.record.length;
+  const beforeCanvases = canvases.length;
+  const result = await protocolFn({ url: 'wxtile://' + id + '/7/1/5' }, new AbortController());
+  await tick();
+  eq(fetchCalls.length, beforeFetch + 4, 'a composed plan did not fetch each of its three parts');
+  eq(wxCalls.record.length, beforeRec + 3, 'each part was not charged exactly once');
+  deepEq(wxCalls.record.slice(beforeRec).map(r => r.url).sort(),
+    ['https://iem.test/a.png', 'https://iem.test/b.png', 'https://rv.test/7/1/5.png'],
+    'the parts were not charged under their own URLs');
+  eq(canvases.length, beforeCanvases + 1, 'a composed tile did not draw into one canvas');
+  const c = canvases[canvases.length - 1];
+  eq(c.width, 512, 'the canvas was not the plan\'s size');
+  const draws = c.ops.filter(op => op[0] === 'draw');
+  deepEq(draws.map(op => op.slice(2)), [[0, 0, 512, 512], [0, 0, 256, 256], [256, 0, 256, 256]],
+    'the parts were not drawn at their rectangles, in order');
+  const firstClip = c.ops.findIndex(op => op[0] === 'clip');
+  ok(firstClip > c.ops.findIndex(op => op[0] === 'draw'), 'the base part was clipped');
+  deepEq(c.ops[firstClip - 1], ['rect', 0, 0, 300, 512], 'the clip rectangle was not applied');
+  ok(result.data && result.data.composedFrom === c, 'the composed canvas was not what MapLibre received');
+  ok(events.includes('tileload:https://rv.test/7/1/5.png') && !events.includes('tileerror'),
+    'a composed tile did not end in exactly one tileload');
+
+  // One failed part fails the whole tile: never a half-drawn picture, and
+  // the parts that answered are still charged.
+  events.length = 0;
+  fetchImpl = url => Promise.resolve(url.includes('b.png')
+    ? { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: () => Promise.reject(new Error('no')) }
+    : { ok: true, status: 200, headers: { get: () => '10' }, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+  const beforeFail = wxCalls.record.length;
+  const failed = await protocolFn({ url: 'wxtile://' + id + '/7/2/5' }, new AbortController());
+  await tick();
+  deepEq(events, ['tileerror'], 'a composed tile with a failed part was not a tileerror');
+  eq(wxCalls.record.length, beforeFail + 3, 'parts of a failed composed tile went uncharged');
+  ok(failed && failed.data && !failed.data.composedFrom, 'a failed composed tile was drawn anyway');
+  deepEq(plans.slice(-3), [[7, 0, 5], [7, 1, 5], [7, 2, 5]], 'the plan was not asked for the requested z/x/y');
+  fetchImpl = () => Promise.resolve({
+    ok: true, status: 200, headers: { get: () => '111' }, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8))
+  });
+  createImageBitmapImpl = () => Promise.resolve({ ok: true });
+}
+
 console.log('PASS mapgl.js (' + asserted + ' assertions): ZOOM_OFFSET, tile-layer panes, wxtile:// protocol '
-  + 'fetch/charge/events, §5.10 hold gate, resize-vs-move filtering, polygons, and geoJSON bounds');
+  + 'fetch/charge/events, §5.10 hold gate, resize-vs-move filtering, polygons, geoJSON bounds, and composed tiles');
 
 }
 
