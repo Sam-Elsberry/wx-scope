@@ -1,12 +1,6 @@
-# Text files are stored LF and checked out LF on every machine, so diffs
-# never show line-ending noise.
+# Every text file in this project is already LF (run.cmd included, and it
+# works). Keep it that way on every machine so diffs never show line-ending noise.
 * text=auto eol=lf
-
-# Except Windows batch files: cmd.exe misparses LF-only batch files (labels,
-# goto and multi-line blocks), and a fresh clone of run.cmd refused a working
-# Python 3.11. They are still stored LF; only the checkout is CRLF.
-*.cmd text eol=crlf
-*.bat text eol=crlf
 
 *.png binary
 *.ico binary
