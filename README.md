@@ -619,7 +619,10 @@ places:
    shown first. They go through the same gate now. Move the map and whatever
    imagery is showing is held where it is; a close-in view is released
    immediately, and anything above the threshold waits behind an on-map button
-   naming the combined price for every layer that would spend.
+   naming the combined price for every layer that would spend. Imagery you ask
+   for while that button is showing — the next radar frame, a product or band
+   switch, a scheduled update — waits behind it too, and says "paused for this
+   view" rather than loading or failing.
 
    The quote includes the part that is easy to miss. Zooming out does not refill
    the radar loop — the *next* press of Play does, re-fetching every frame at

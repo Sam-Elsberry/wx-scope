@@ -120,6 +120,9 @@ function harness() {
     }
     setOpacity(value) { this.opacity = value; this.options.opacity = value; return this; }
     bindTooltip() { return this; }
+    // mapgl.js's §5.10 hold: while held, the layer requests nothing (#22).
+    holdTiles() { this.held = true; }
+    releaseTiles() { this.held = false; }
   }
 
   class FakeMap {
@@ -127,6 +130,7 @@ function harness() {
     getZoom() { return this.zoom; }
     setZoom(value) { this.zoom = value; }
     removeLayer(layer) { this.layers.delete(layer); layer.removed = true; return this; }
+    hasLayer(layer) { return this.layers.has(layer); }
   }
 
   const L = {
@@ -831,6 +835,51 @@ async function openSatellite(h, epoch, product) {
     opacity.oninput();
     assert.strictEqual(verified.opacity, 0.7,
       'opacity rerender hid the retained frame using the replacement metadata index');
+  }
+
+  /* #41 — a frame built while the view-spend gate is up joins the hold, reads
+     as paused rather than failed, and loads normally once the view is bought. */
+  {
+    const h = harness();
+    await openComposite(h, [now - 600]);
+    const verified = h.visibleTiles()[0];
+    // The viewspend.js contract radar relies on: `holding`, and adopt() holding
+    // a layer built under the gate. The gate itself is tested in view-spend.test.js.
+    const gate = {
+      holding: true, adopted: [],
+      adopt(layer) { if (this.holding) { layer.holdTiles(); this.adopted.push(layer); } }
+    };
+    h.WX.viewspend = gate;
+    h.setFetcher(() => composite([now - 300]));
+    const refresh = h.WX.radar.refreshFrame();
+    await until(() => h.tileLayers.length === 2, 'the new frame layer was not created');
+    const pending = h.tileLayers[1];
+    assert.strictEqual(pending.held, true, 'a frame built under the gate requested the gated view');
+    assert.deepStrictEqual(gate.adopted, [pending], 'the new frame was not handed to the gate');
+
+    // Far past the tile wait: a held frame has asked for nothing, so its wait
+    // is paused, not timed out.
+    assert.strictEqual(h.timerCount(4000), 0, 'a held frame\'s tile wait was counting down');
+    for (let i = 0; i < 20; i++) assert.ok(h.fireTimer(250), 'a held wait stopped rechecking the hold');
+    assert.strictEqual(h.elements.get('radarFailureText').textContent, '',
+      'a frame paused by the gate was reported as failed imagery');
+    assert.match(h.elements.get('radarStateTag').textContent, /paused/,
+      'the switch said loading while the gate held the frame');
+    assert.match(h.elements.get('radarMapStatus').textContent, /paused for this view/,
+      'the strip did not say the frame is paused for this view');
+    assert.strictEqual(h.visibleTiles()[0], verified, 'the gate hid the verified frame');
+
+    // The view is bought: the frame gets the full tile wait from here.
+    gate.holding = false;
+    pending.releaseTiles();
+    assert.ok(h.fireTimer(250), 'setup: the held recheck was not armed');
+    assert.strictEqual(h.timerCount(4000), 1, 'release did not restart the full tile wait');
+    h.settle(pending, 2, 0);
+    await refresh;
+    assert.strictEqual(h.visibleTiles()[0], pending, 'the released frame never committed');
+    assert.strictEqual(h.elements.get('radarFailureText').textContent, '');
+    assert.doesNotMatch(h.elements.get('radarStateTag').textContent, /paused/);
+    delete h.WX.viewspend;
   }
 
   /* F05/F21 — every raster shares z4 and satellite UI names stay truthful. */

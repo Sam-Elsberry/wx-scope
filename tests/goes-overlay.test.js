@@ -35,7 +35,8 @@ const listeners = Object.create(null);
 const removed = [];
 const map = {
   getZoom() { return mapZoom; },
-  removeLayer(layer) { removed.push(layer); layer.removed = true; }
+  removeLayer(layer) { removed.push(layer); layer.removed = true; },
+  hasLayer(layer) { return layer.map === map && !layer.removed; }
 };
 let mapZoom = 11;
 let ensureCalls = 0;
@@ -128,7 +129,10 @@ const L = {
         });
         return this;
       },
-      setOpacity(value) { this.opacity = value; }
+      setOpacity(value) { this.opacity = value; },
+      // mapgl.js's §5.10 hold (#22).
+      holdTiles() { this.held = true; },
+      releaseTiles() { this.held = false; }
     };
     layers.push(layer);
     return layer;
@@ -360,6 +364,44 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'goes.js'), 
   const results = await Promise.all([firstPending, replacement]);
   assert.deepStrictEqual(results, [false, true]);
   assert.ok(removed.includes(superseded), 'superseded GOES candidate kept fetching');
+
+  // #41: a band switch made while the view-spend gate is up joins its hold.
+  // Its wait is paused rather than timed out, the strip says so, and the
+  // candidate commits normally once the view is bought.
+  {
+    const gate = {
+      holding: true, adopted: [],
+      adopt(layer) { if (this.holding) { layer.holdTiles(); this.adopted.push(layer); } }
+    };
+    WX.viewspend = gate;
+    const committed = layers[layers.length - 1];
+    nextLayerMode = 'pending';
+    const switching = WX.goes.setBand('satir', true);
+    await flush();
+    const candidate = layers[layers.length - 1];
+    assert.notStrictEqual(candidate, committed, 'setup: the band switch built no candidate');
+    assert.strictEqual(candidate.held, true, 'a GOES candidate built under the gate requested the gated view');
+    assert.deepStrictEqual(gate.adopted, [candidate], 'the GOES candidate was not handed to the gate');
+    assert.ok(!Array.from(timers.values()).some(timer => timer.ms === 5000),
+      'a held GOES candidate\'s tile wait was counting down');
+    for (let i = 0; i < 20; i++) runTimer(250);
+    assert.ok(!candidate.removed, 'a held GOES candidate was discarded as a timeout');
+    assert.match(element('goesMapStatus').textContent, /paused for this view/,
+      'the GOES strip said loading while the gate held the candidate');
+    gate.holding = false;
+    candidate.releaseTiles();
+    runTimer(250);
+    assert.ok(Array.from(timers.values()).some(timer => timer.ms === 5000),
+      'release did not restart the full GOES tile wait');
+    candidate.emit('loading');
+    candidate.emit('tileload');
+    candidate.emit('load');
+    assert.strictEqual(await switching, true, 'the released GOES candidate never committed');
+    assert.strictEqual(WX.goes.open, true);
+    delete WX.viewspend;
+    // Back to the band the next case switches away from.
+    assert.strictEqual(await WX.goes.setBand('sat', true), true);
+  }
 
   // Hiding during another pending replacement has the same immediate cleanup
   // guarantee and also stops the recurring age repaint.

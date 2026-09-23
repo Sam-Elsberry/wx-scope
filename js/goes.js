@@ -11,6 +11,8 @@
   const $ = WX.$;
   const source = WX.goesSource;
   const TILE_WAIT_MS = 5000;
+  const HOLD_RECHECK_MS = 250;   // how often a wait held by the view-spend gate looks again
+  let candidateHeld = false;     // the pending candidate is waiting behind the view-spend gate
   const MIN_TILE_SUCCESS_RATIO = 0.5;
   const AGE_TICK_MS = 15000;
   const FUTURE_TOLERANCE_S = 300;
@@ -190,14 +192,16 @@
       'small header probes' + (WX.data.capHit ? ' · manual refresh allowed over cap' : '');
     const mapStatus = $('goesMapStatus');
     if (mapStatus) {
-      mapStatus.textContent = loading ? (waiting ? 'Satellite · still waiting…' : 'Satellite · loading…') +
+      const held = !!(WX.viewspend && WX.viewspend.holding);
+      mapStatus.textContent = loading ? (candidateHeld ? 'Satellite · paused for this view' :
+        waiting ? 'Satellite · still waiting…' : 'Satellite · loading…') +
         (shown ? ' · showing ' + WX.timeOf(epoch) : '') : failure ?
         'Satellite · update failed' + (shown ? ' · showing ' + WX.timeOf(epoch) : ' · no image') :
         shown ? shortLabel() + ' · ' + WX.timeOf(epoch) + ' · ' + WX.fmtAge(displayedAge().seconds) +
           (displayedAge().verified ? ' old' : ' old · unverified') +
           (tileHealth ? (tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here') : '') +
           (shown.severity ? ' · ' + (shown.severity === 'alarm' ? 'check image age/health' : 'age warning') : '') +
-          (WX.viewspend && WX.viewspend.holding ? ' · paused for this view' : '') +
+          (held ? ' · paused for this view' : '') +
           (WX.data.capHit ? ' · automatic updates paused' : '') : 'Satellite · off';
       // `warn-note` needs a `note` element to mean anything; `.layer-status`
       // defines `warn` and `alarm`. Take the same severity the text already
@@ -355,19 +359,49 @@
       stats.settled = true;
       reconcileCommittedCycle(candidate);
     });
+    // §5.10 / #41: a band or satellite switch, a poll or a refresh made while
+    // the view-spend gate is up joins its hold instead of buying the gated view.
+    if (WX.viewspend && typeof WX.viewspend.adopt === 'function') WX.viewspend.adopt(candidate);
     const ready = new Promise(resolve => {
       let done = false;
+      let timer = null;
+      let paused = false;
+      const setPaused = next => {
+        if (next === paused) return;
+        paused = next;
+        candidateHeld = next;
+        renderStatus();
+      };
+      const onMap = () => !!WX.mapview.map && WX.mapview.map.hasLayer(candidate);
       const finish = timedOut => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         if (typeof candidate.off === 'function') candidate.off('load', loaded);
+        setPaused(false);
         resolve(tileOutcome(stats, timedOut));
       };
       const loaded = () => { stats.settled = true; finish(false); };
-      const timer = setTimeout(() => finish(true), TILE_WAIT_MS);
+      // Time held by the gate is not time the source had to answer, so it
+      // does not count toward the wait; the full wait restarts on release.
+      // Same rule as radar.js whenReady().
+      const wait = () => {
+        if (candidate.held && onMap()) {
+          setPaused(true);
+          timer = setTimeout(wait, HOLD_RECHECK_MS);
+          return;
+        }
+        if (paused && onMap()) {
+          setPaused(false);
+          timer = setTimeout(wait, TILE_WAIT_MS);
+          return;
+        }
+        finish(true);
+      };
       candidate._wxCancelReady = () => finish(true);
       candidate.on('load', loaded);
+      // Adopted before addTo(): the first look waits for the layer to be on the map.
+      timer = setTimeout(wait, candidate.held ? HOLD_RECHECK_MS : TILE_WAIT_MS);
     });
     return { layer: candidate, ready: ready };
   }
