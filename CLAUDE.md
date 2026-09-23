@@ -138,26 +138,16 @@ what you can, push the branch, comment what's left, and add `manual-check`.
   and stop the moment they say so. This overrides any default auto-watch or
   drive-to-green posture a harness supplies.
 
-## Subagent delegation policy
-- Delegate mechanical tasks that have a concrete pass/fail check to haiku-worker. Examples: applying a planned refactor, writing boilerplate, adding tests that follow an existing pattern, renames, running and reporting on test suites.
-- Delegate tasks that need judgment but not architecture-level decisions to sonnet-worker.
-- Keep architecture, design decisions, and ambiguous debugging in the main session.
-- Every delegation spec must name the exact files to touch, what not to touch, and the verification command that proves success.
-- If haiku-worker returns BLOCKED, reassign the task to sonnet-worker. Do not retry with haiku-worker and do not fix it directly in the main session.
-- If sonnet-worker returns BLOCKED, bring the task back into the main session.
-- Use opus-reviewer before finishing large or risky changes, and for hard bugs that would require reading many files. Do not use it for routine tasks or as an escalation from sonnet-worker.
-- Trust PASS results backed by the verification command. Do not re-read the full diff unless something looks wrong.
-- Keep your own context lean: do not ask subagents for file contents or long explanations.
+## Delegation
+My requests are often short and informal. Turning them into a spec is your job, not mine.
 
-## Turning requests into specs
-My requests will often be short and informal. Filling in the details before delegating is your job, not mine.
-- Before delegating, turn my request into a spec: the goal, the exact files to touch, what not to touch, and a verification command.
-- If I don't say how to verify, pick the right command from "Verification commands". If none fits, write a quick check yourself (a targeted test, a grep, or a script) and include it in the spec.
-- If a task touches more than a couple of files, plan it first and split it into chunks that can each be verified on their own. Run independent chunks in parallel.
-- If a chunk can't be given a concrete pass/fail check, send it to sonnet-worker or do it yourself. Never send haiku-worker a task without a check.
-- Investigate the codebase yourself (or with the built-in Explore agent) before writing specs. Do not make me explain things you can find by reading the code.
-- Only ask me a question when my intent is genuinely unclear: what I want built or what behavior I expect. Do not ask me about files, approach, how to split the work, or how to verify. Decide those yourself.
-- When you finish, tell me in a few lines what was done, what was delegated to which agent, and anything that needs my attention.
+- **Spec first.** Investigate the code yourself (or with Explore), then write: the goal, the exact files to touch, what not to touch, and a verification command (from "Verification commands", or a targeted test/grep you write).
+- **Who does what.** haiku-worker: mechanical work with a pass/fail check (planned refactors, boilerplate, pattern-following tests, renames, running suites). opus-worker: anything that needs judgment. Main session: architecture, design decisions, ambiguous debugging. opus-reviewer: before finishing large or risky changes, and hard bugs spanning many files.
+- **Escalation.** haiku-worker BLOCKED → opus-worker. opus-worker BLOCKED → main session. Never retry the same agent.
+- **Big tasks.** Split into chunks that each verify on their own; run independent chunks in parallel.
+- **Stay lean.** Trust a PASS backed by its verification command. Don't ask agents for file contents or long explanations.
+- **Only ask me** when what I want built or the behavior I expect is unclear, never about files, approach or verification.
+- **When done,** tell me in a few lines what was done, which agent did what, and anything that needs my attention.
 
 ## Verification commands
 - **Tests:** `npm test` (runs `tests/run-all.js`: JS syntax checks, every Node test, and `tests/server-hardening.test.py` under an auto-detected Python 3).
