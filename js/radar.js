@@ -117,6 +117,7 @@
   const HIST_FRAME_MS = 620;            // dwell on an ordinary frame
   const HIST_END_DWELL = 3;             // the newest frame holds this many frame-times
   const TILE_WAIT_MS = 4000;            // give up waiting for a frame to finish loading
+  const HOLD_RECHECK_MS = 250;          // how often a wait held by the view-spend gate looks again
   // A lone successful tile in a mostly failed view is still mostly blank. At
   // least half of the settled visible tiles must succeed before a replacement
   // is adequate; smaller partial gaps commit with an explicit warning.
@@ -311,15 +312,31 @@
      same-origin proxy). Composite imagery may still be shown with an
      "unverified" age because it is a labelled history product. Single-site
      imagery has a hard one-hour safety cutoff, so it is refused when the
-     response clock cannot be verified. */
+     response clock cannot be verified.
+
+     IEM exposes nothing (#38), so its single-site metadata goes through
+     serve.py's same-origin pass-through, which copies IEM's own `Date` into
+     `X-Upstream-Date`. That response reads *only* the forwarded header: its
+     `Date` is serve.py's, which is this laptop's clock again. */
   let radarClockSkewMs = null;      // client time minus the source clock
 
-  function sourceClockSkew(res) {
+  // serve.py's same-origin pass-through for IEM single-site metadata (#38).
+  // Registered so the DATA panel charges it to IEM, not to the shell.
+  const IEM_RIDGE_PROXY = 'iem/ridge/';
+  try {
+    if (WX.registerApiPath && typeof location !== 'undefined') {
+      WX.registerApiPath(new URL('iem/', location.href).href, 'iem');
+    }
+  } catch (e) { /* non-fatal: worst case it is attributed to "other" */ }
+
+  const UPSTREAM_DATE = 'x-upstream-date';
+
+  function sourceClockSkew(res, headerName) {
     // Return response-owned provenance. Async callers install it only after
     // their generation/product/layer wins; merely receiving a stale response
     // must never change the age of the imagery currently on screen.
     let header = null;
-    try { header = res && res.headers ? res.headers.get('date') : null; }
+    try { header = res && res.headers ? res.headers.get(headerName || 'date') : null; }
     catch (e) { return null; }
     const serverNow = header ? Date.parse(header) : NaN;
     return Number.isFinite(serverNow) ? Date.now() - serverNow : null;
@@ -621,6 +638,16 @@
     return opening || refreshBusy === refreshSeq || switchBusy === loadGen || !!siteTransition;
   }
 
+  // §5.10: the view-spend gate holds every radar tile layer, including one a
+  // load or frame step is still waiting on (#41). That wait is paused for this
+  // view, not slow and not failing, and the switch and strip must say so.
+  let heldWaits = 0;                // whenReady() waits currently held by the gate
+
+  function spendHeld() {
+    if (!(WX.viewspend && WX.viewspend.holding)) return false;
+    return (open && !!activeLayer()) || heldWaits > 0;
+  }
+
   // Diagnostics (HTTP status, timeout text) live behind the radar card's
   // Details disclosure beside Retry, not inline in the explanation. They
   // share radarFailure's lifetime: clearing the failure clears them.
@@ -650,7 +677,8 @@
     if (ownBusy && radarSlowTimer == null && !radarWaiting) {
       radarSlowTimer = setTimeout(() => {
         radarSlowTimer = null;
-        if (radarBusy()) { radarWaiting = true; renderRefreshState(); }
+        // Held by the gate is not slow: look again later instead.
+        if (radarBusy()) { if (!spendHeld()) radarWaiting = true; renderRefreshState(); }
       }, 8000);
     } else if (!ownBusy) {
       clearTimeout(radarSlowTimer);
@@ -677,9 +705,8 @@
     const tag = $('radarStateTag');
     // A held layer is not simply "on": nothing has been loaded for the view the
     // user is looking at, and the switch must say so (§5.10).
-    const spendHeld = !!(WX.viewspend && WX.viewspend.holding) && open && !!activeLayer();
-    if (tag) tag.textContent = radarBusy() ? 'Radar · loading ' + P().tag + '…' :
-      spendHeld ? 'Radar · paused · ' + P().tag :
+    if (tag) tag.textContent = spendHeld() ? 'Radar · paused · ' + P().tag :
+      radarBusy() ? 'Radar · loading ' + P().tag + '…' :
       open && activeLayer() ? 'Radar · on · ' + P().tag : open ? 'Radar · no image' : 'Radar · off';
     renderFailureDetails();
     renderMapStatus();
@@ -718,7 +745,7 @@
     const el = $('radarMapStatus');
     if (!el) return;
     const shown = open && activeLayer() && frameEpoch != null;
-    let text = 'Radar · ' + (radarWaiting ? 'still waiting…' : radarBusy() ? 'loading ' + P().tag + '…' : radarFailure ? 'update failed' : shown ? P().tag : open ? 'no image' : 'off');
+    let text = 'Radar · ' + (spendHeld() ? 'paused for this view' : radarWaiting ? 'still waiting…' : radarBusy() ? 'loading ' + P().tag + '…' : radarFailure ? 'update failed' : shown ? P().tag : open ? 'no image' : 'off');
     if (pendingIdx != null && frames[pendingIdx]) text += ' · loading frame ' + WX.timeOf(frames[pendingIdx].time);
     let sev = radarFailure ? 'bad' : '';
     if (shown) {
@@ -1271,6 +1298,10 @@
       stats.settled = true;
       reconcileActiveTileCycle(lyr);
     });
+    // §5.10 / #41: every radar tile layer is born here — frames, the site
+    // layer, rebuilds after a poll or product switch. One built while the
+    // view-spend gate is up joins its hold instead of buying the gated view.
+    if (WX.viewspend && typeof WX.viewspend.adopt === 'function') WX.viewspend.adopt(lyr);
     return lyr;
   }
 
@@ -1350,19 +1381,49 @@
     return lyr;
   }
 
+  // A layer held by the view-spend gate (#41) has requested nothing, so the
+  // time it spends held is not time the source had to answer: timing it out
+  // would report a paused frame as failed imagery. The wait stops counting
+  // while the layer is held and starts again in full once it is released. A
+  // held layer that leaves the map (a newer view dropped it) ends the wait;
+  // its caller sees the layer gone and backs out without a failure.
   function whenReady(lyr) {
     if (lyr && lyr._wxTileStats && lyr._wxTileStats.settled) {
       return Promise.resolve(tileOutcome(lyr, false));
     }
     return new Promise(resolve => {
+      let timer = null;
+      let paused = false;
+      const setPaused = next => {
+        if (next === paused) return;
+        paused = next;
+        heldWaits += next ? 1 : -1;
+        renderRefreshState();
+      };
+      const onMap = () => !!WX.mapview.map && WX.mapview.map.hasLayer(lyr);
       const done = timedOut => {
         clearTimeout(timer);
         lyr.off('load', loaded);
+        setPaused(false);
         resolve(tileOutcome(lyr, timedOut));
       };
       const loaded = () => done(false);
-      const timer = setTimeout(() => done(true), TILE_WAIT_MS);
+      const wait = () => {
+        if (lyr.held && onMap()) {
+          setPaused(true);
+          timer = setTimeout(wait, HOLD_RECHECK_MS);
+          return;
+        }
+        if (paused && onMap()) {
+          setPaused(false);
+          timer = setTimeout(wait, TILE_WAIT_MS);
+          return;
+        }
+        done(true);
+      };
       lyr.on('load', loaded);
+      if (lyr.held) wait();
+      else timer = setTimeout(wait, TILE_WAIT_MS);
     });
   }
 
@@ -1596,16 +1657,23 @@
      transparent tile, so the metadata file is the only cheap way to tell
      "clear skies" from "wrong site id". */
   async function fetchValidTime(siteId, code) {
-    const url = 'https://mesonet.agron.iastate.edu/data/gis/images/4326/ridge/' +
-      siteId + '/' + code + '_0.json';
+    // serve.py fetches IEM's data/gis/images/4326/ridge/<SITE>/<CODE>_0.json
+    // and forwards its clock (#38). Relative, so the page's own origin serves it.
+    const url = IEM_RIDGE_PROXY + siteId + '/' + code + '_0.json';
     try {
       return await radarMetadata(url, async () => {
         let res;
         try { res = await WX.trackedFetch(url); }
         catch (e) { return { ok: false }; }
-        const clockSkewMs = sourceClockSkew(res);
+        const clockSkewMs = sourceClockSkew(res, UPSTREAM_DATE);
         // A missing product is an answer about the site; anything else that is
-        // not OK is the service failing to answer at all.
+        // not OK is the service failing to answer at all. A 404 with no
+        // forwarded clock did not come from IEM through serve.py — a server
+        // without the pass-through answers every /iem/ path that way — so it
+        // says nothing about the site.
+        if ((res.status === 404 || res.status === 410) && !Number.isFinite(clockSkewMs)) {
+          return { ok: false };
+        }
         if (res.status === 404 || res.status === 410) {
           return { ok: true, epoch: null, clockVerified: Number.isFinite(clockSkewMs), clockSkewMs };
         }
@@ -1628,7 +1696,7 @@
   }
 
   // Measured only against a clock established by the response being judged.
-  // A CORS-filtered Date header must not fall back to the device clock or to a
+  // A missing source clock must not fall back to the device clock or to a
   // clock left behind by an earlier request. Implausibly future timestamps are
   // also rejected outright — their negative age otherwise looks freshest.
   function isFresh(epoch, clockSkewMs) {
@@ -1662,9 +1730,10 @@
       // real failure so the caller can back off.
       if (!result.ok) return { failed: true, site: null, epoch: null, tried: tried };
       // A timestamp without a trustworthy response clock cannot satisfy the
-      // one-hour cutoff. Every other direct IEM response will have the same
-      // CORS-filtered header, so stop after one instead of buying two more
-      // metadata probes that cannot change the decision.
+      // one-hour cutoff. Every other IEM response comes through the same
+      // pass-through, which would be missing the same forwarded clock, so stop
+      // after one instead of buying two more metadata probes that cannot
+      // change the decision.
       if (result.epoch != null && !result.clockVerified) {
         return { clockUnverified: true, site: null, epoch: null, tried: tried };
       }
@@ -1862,10 +1931,10 @@
     }
     if (resolved.clockUnverified) {
       activeSite = null;
-      showNoSiteData('The single-site radar source supplied a scan time, but its response clock is not ' +
-        'available to browser JavaScript. The one-hour freshness limit cannot be verified, so nothing is ' +
-        'drawn rather than trusting this device\'s clock. The composite remains available with an explicitly ' +
-        'unverified age.');
+      showNoSiteData('The single-site radar source supplied a scan time, but no source clock came with it. ' +
+        'IEM\'s clock reaches the page only through the app\'s own server (start it with run.cmd or ' +
+        'serve.py). The one-hour freshness limit cannot be verified, so nothing is drawn rather than ' +
+        'trusting this device\'s clock. The composite remains available with an explicitly unverified age.');
       return false;
     }
     if (!resolved.site) {
@@ -2248,7 +2317,7 @@
         }
         if (result.epoch != null && !result.clockVerified) {
           activeSite = null;
-          showNoSiteData('The automatic check received a scan time but no browser-readable source clock. ' +
+          showNoSiteData('The automatic check received a scan time but no source clock. ' +
             'The freshness cutoff cannot be verified, so the single-site image has been removed rather than ' +
             'trusted against this device\'s clock.');
           return false;

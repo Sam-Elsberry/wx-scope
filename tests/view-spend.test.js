@@ -198,4 +198,43 @@ const move = () => { WX.emit('map:viewchange'); WX.emit('map:viewsettled'); };
   assert.strictEqual(gate().hidden, true, 'a destroyed map left its refusal on screen');
 }
 
+/* ---- 9. a layer created while the gate is up joins the hold (#41) ---- */
+{
+  // Outside a hold, adopting is a no-op: a new frame on a cheap view spends
+  // at once like any other.
+  const free = fakeLayer();
+  radarQuote = null;
+  goesQuote = null;
+  move();
+  WX.viewspend.adopt(free);
+  assert.strictEqual(free.holds, 0, 'a layer created outside any hold was held');
+
+  radarQuote = { expected: 900 * 1024, ceiling: 900 * 1024 };
+  move();
+  assert.strictEqual(gate().hidden, false, 'setup: the view should be gated here');
+  // Stepping a frame, a poll, a product or band switch: a layer built now is
+  // not in any entry's targets() yet — a candidate only joins once it commits.
+  const late = fakeLayer();
+  WX.viewspend.adopt(late);
+  assert.strictEqual(late.held, true, 'a layer created under the gate requested the gated view');
+  element('viewSpendLoadBtn').onclick();
+  assert.strictEqual(late.held, false, 'authorizing the view left the adopted layer queued forever');
+  assert.strictEqual(late.releases, 1, 'the adopted layer was not released exactly once');
+
+  // Released once means forgotten: the next authorized view must not release
+  // it again (it may belong to a layer that has since been removed).
+  move();
+  element('viewSpendLoadBtn').onclick();
+  assert.strictEqual(late.releases, 1, 'an adopted layer was kept past the view it was held for');
+
+  // Closing the map drops the hold, and with it the adopted layers.
+  move();
+  const orphan = fakeLayer();
+  WX.viewspend.adopt(orphan);
+  WX.emit('map', { open: false });
+  radarQuote = null;
+  move();
+  assert.strictEqual(orphan.releases, 0, 'a destroyed map\'s adopted layer was released into the next view');
+}
+
 console.log('PASS view-spend gate (§5.10: radar/GOES quote a gesture before spending)');

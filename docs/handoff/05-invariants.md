@@ -96,8 +96,12 @@ model that filtered view. Each module therefore records explicit provenance:
 - `radar.js` — source skew belongs to the metadata response being judged and is
   installed only if that product/generation wins. Composite history may show a
   labelled unverified age. Single-site products have a hard one-hour cutoff and
-  are conservatively refused when no readable source clock exists; current
-  direct IEM browser responses take this path.
+  are conservatively refused when no readable source clock exists. Direct IEM
+  responses always took this path (IEM does not expose `Date`), so the
+  metadata now comes through `serve.py`, which forwards IEM's `Date` as
+  `X-Upstream-Date` (#38). That response is judged by the forwarded header
+  alone: its own `Date` would be `serve.py`'s, i.e. this device's clock, and
+  `serve.py` sends none. No forwarded header still means refusal.
 - `conditions.js` — an observation carries either bounded response-clock skew or
   explicit device-clock/unverified provenance. Current direct NWS responses do
   not expose `Date`, and that production branch is tested.
@@ -437,6 +441,23 @@ now applies it to the raster weather layers, with three things worth keeping:
   the current tile zoom and a suppressed update leaves none — an allowed
   prune would have dropped every retained tile and blanked the layer. Neither
   exists in the MapLibre-only renderer.)
+- **A layer built while the gate is up joins the hold** (#41). The hold covers
+  the layers each entry's `targets()` names at `map:viewchange`, and a frame
+  step, a poll, a product switch, radar opening or a GOES band switch all build
+  a *new* layer after that — one no hold had ever seen, which bought the gated
+  view with nothing accepted. Every such layer is born in one place per module
+  (`trackedTileLayer()` in `radar.js`, `tileCandidate()` in `goes.js`), and each
+  hands it to `WX.viewspend.adopt()`; `viewspend.js` holds it and keeps it in
+  its own set, because a candidate only joins `targets()` once it commits, and
+  releases it with the rest. The hold was kept out of `mapgl.js` on purpose:
+  the adapter holds what it is told to and knows nothing about which layers
+  are paid, and a hold it applied on its own would need `viewspend.js` to
+  release layers it never saw. Two consequences for the waiting side: a held
+  layer has requested nothing, so its tile wait (`whenReady()` in radar,
+  `tileCandidate()`'s `ready` in GOES) **does not count time spent held** and
+  restarts in full on release — otherwise a paused frame would time out and be
+  reported as failed imagery; and while it waits, the switch and the on-map
+  strips read "paused", not "loading" or "still waiting".
 - **Retention is not a promise of a picture.** One zoom-out level leaves the old
   tiles covering a quarter of the window; four levels leave a speck. The gate
   copy therefore says only that nothing has been loaded for the new view. Saying

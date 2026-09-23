@@ -30,14 +30,22 @@ function headers(map) {
   return { get(name) { return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null; } };
 }
 
-// A same-origin proxy may expose Date. Direct cross-origin browser responses
-// do not: Date is not CORS-safelisted, even when it was sent on the wire.
+// #38: IEM's Date is not CORS-safelisted and IEM does not expose it, so the
+// single-site metadata comes through serve.py, which forwards IEM's own clock
+// as X-Upstream-Date. Its plain `date` is serve.py's, i.e. the device clock.
 function dated(extra) {
-  return Object.assign({ headers: headers({ date: new Date().toUTCString() }) }, extra);
+  return Object.assign({ headers: headers({ 'x-upstream-date': new Date().toUTCString() }) }, extra);
 }
 
 function corsFiltered(extra) {
   return Object.assign({ headers: headers({}) }, extra);
+}
+
+// What serve.py answers when upstream sent no Date: its own Date only, never
+// substituted into X-Upstream-Date. (serve.py omits even that, but a page
+// must not depend on the server's restraint.)
+function ownClockOnly(extra) {
+  return Object.assign({ headers: headers({ date: new Date().toUTCString() }) }, extra);
 }
 
 const WX = {
@@ -129,6 +137,19 @@ const T = WX.test;
     'a 404 is the source saying this site publishes no current product, not a failure');
   assert.strictEqual(notPublishing.epoch, null);
 
+  // A 404 with no forwarded clock is not IEM speaking: a server without the
+  // pass-through answers every /iem/ path that way.
+  respond = () => corsFiltered({ ok: false, status: 404 });
+  assert.strictEqual((await classify('CCD')).ok, false,
+    'a 404 from a server without the IEM pass-through was read as "site not publishing"');
+
+  // The request is same-origin, and never goes to IEM directly.
+  let asked = null;
+  respond = url => { asked = url; return dated({ ok: false, status: 404 }); };
+  await classify('TLX');
+  assert.strictEqual(asked, 'iem/ridge/TLX/N0B_0.json',
+    'single-site metadata did not go through the same-origin pass-through');
+
   respond = () => dated({ ok: true, status: 200, json() { return Promise.reject(new Error('bad json')); } });
   assert.strictEqual((await classify('DDD')).ok, false,
     'an unparseable body was reported as an answer about the site');
@@ -158,6 +179,16 @@ const T = WX.test;
   const filtered = await classify('GGG');
   assert.strictEqual(filtered.clockVerified, false,
     'a CORS-filtered Date header was treated as a verified source clock');
+
+  // The proxied response's own Date is serve.py's, which is this device's
+  // clock. It must never stand in for IEM's.
+  respond = () => ownClockOnly({
+    ok: true, status: 200,
+    async json() { return { meta: { valid: new Date(scanEpoch * 1000).toISOString() } }; }
+  });
+  const ownClock = await classify('GGH');
+  assert.strictEqual(ownClock.clockVerified, false,
+    'the local server\'s own Date was accepted as the IEM source clock');
 
   fetchCount = 0;
   const unverifiable = await T.radarResolveSite([{ site: 'KTLX', distKm: 20 }], 'N0B', 0, false);
@@ -244,7 +275,7 @@ const T = WX.test;
   assert.ok(/catch \(e\)[\s\S]*discardProduct\(next\)/.test(switching),
     'a failed product switch does not leave an explicit empty state');
 
-  console.log('PASS radar metadata classification, outage probe count, CORS-filtered source-clock safety, ' +
+  console.log('PASS radar metadata classification, outage probe count, forwarded source-clock safety, ' +
     'and transactional product switching');
 })().catch(err => {
   console.error('FAIL ' + (err && err.message));

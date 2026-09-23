@@ -13,8 +13,16 @@ launch, and the service worker means it usually isn't even asked.
 """
 
 import argparse
+import datetime
+import email.utils
 import hashlib
+import http.client
+import json
+import re
+import socket
 import sys
+import urllib.error
+import urllib.request
 import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +59,107 @@ CSP = (
 CSP_SELFTEST = CSP.replace(
     "script-src 'self'", "script-src 'self' 'unsafe-inline'"
 ).replace("frame-src 'none'", "frame-src 'self'")
+
+
+# IEM single-site metadata pass-through (#38).
+#
+# IEM's ridge/<SITE>/<CODE>_0.json sends `Date` and `Access-Control-Allow-
+# Origin: *` but no `Access-Control-Expose-Headers`, so browser JavaScript
+# cannot read its clock, and radar.js must refuse a single-site scan it cannot
+# age against the source (invariant 5.2a). This one route fetches that ~150 B
+# file and copies IEM's own `Date` into a same-origin header the page can read.
+# It is deliberately the whole of the proxy: one host, two products, a
+# three-letter site, a small body, no redirects. Tiles stay direct.
+#
+# Never substitute this server's clock: it is the laptop's clock, which is what
+# the refusal exists to avoid. With no usable upstream Date the header is left
+# out, and the response carries no `Date` of its own either.
+IEM_ORIGIN = "https://mesonet.agron.iastate.edu"
+IEM_ROUTE_PREFIX = "/iem/"
+IEM_RIDGE_ROUTE = re.compile(r"/iem/ridge/([A-Z]{3})/(N0B|N0S)_0\.json")
+IEM_RIDGE_UPSTREAM = "/data/gis/images/4326/ridge/{site}/{code}_0.json"
+IEM_TIMEOUT_S = 10
+IEM_MAX_BYTES = 16 * 1024
+UPSTREAM_DATE_HEADER = "X-Upstream-Date"
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Every redirect is refused, so none can leave the IEM host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises the 3xx as an HTTPError
+
+
+class UpstreamFailure(Exception):
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status = status
+
+
+def _upstream_date(value):
+    """IEM's Date as a canonical HTTP date, or None if it is not a usable one.
+
+    Re-emitted rather than copied, so nothing but a well-formed GMT date can
+    reach the page. A date with no zone is refused: the browser would read it
+    as local time and fold this laptop's time zone into the source clock.
+    """
+    if not value:
+        return None
+    try:
+        parsed = email.utils.parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError, IndexError):
+        # 3.7-3.9 raise TypeError on garbage; 3.10+ raise ValueError.
+        return None
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return email.utils.format_datetime(parsed.astimezone(datetime.timezone.utc), usegmt=True)
+
+
+def fetch_iem_ridge(site, code):
+    """Fetch one IEM ridge metadata file: (status, upstream Date or None, body).
+
+    Raises UpstreamFailure for anything that is not an answer from IEM itself:
+    transport errors, timeouts, redirects, oversized or non-JSON bodies.
+    """
+    url = IEM_ORIGIN + IEM_RIDGE_UPSTREAM.format(site=site, code=code)
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/json",
+        "User-Agent": "WX-SCOPE serve.py (single-site radar clock pass-through)",
+    })
+    opener = urllib.request.build_opener(_RefuseRedirects)
+    try:
+        response = opener.open(request, timeout=IEM_TIMEOUT_S)
+    except urllib.error.HTTPError as error:
+        response = error  # a real status from IEM (or a refused redirect)
+    except socket.timeout:
+        raise UpstreamFailure(HTTPStatus.GATEWAY_TIMEOUT, "IEM timed out")
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
+        # Before 3.10 a connect timeout arrives wrapped in URLError.
+        if isinstance(getattr(error, "reason", None), socket.timeout):
+            raise UpstreamFailure(HTTPStatus.GATEWAY_TIMEOUT, "IEM timed out")
+        raise UpstreamFailure(HTTPStatus.BAD_GATEWAY, "IEM unreachable: %s" % error)
+    try:
+        status = response.getcode()
+        if status is None or 300 <= status < 400:
+            raise UpstreamFailure(HTTPStatus.BAD_GATEWAY, "IEM redirected; not followed")
+        date = _upstream_date(response.headers.get("Date"))
+        if status != HTTPStatus.OK:
+            return status, date, b""
+        try:
+            body = response.read(IEM_MAX_BYTES + 1)
+        except socket.timeout:
+            raise UpstreamFailure(HTTPStatus.GATEWAY_TIMEOUT, "IEM timed out")
+        except (http.client.HTTPException, OSError) as error:
+            raise UpstreamFailure(HTTPStatus.BAD_GATEWAY, "IEM body failed: %s" % error)
+        if len(body) > IEM_MAX_BYTES:
+            raise UpstreamFailure(HTTPStatus.BAD_GATEWAY, "IEM body over the size cap")
+        try:
+            json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise UpstreamFailure(HTTPStatus.BAD_GATEWAY, "IEM body is not JSON")
+        return status, date, body
+    finally:
+        response.close()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -90,6 +199,46 @@ class Handler(SimpleHTTPRequestHandler):
                 return True
         return False
 
+    def do_GET(self):
+        self._no_store = False
+        if self.path.startswith(IEM_ROUTE_PREFIX):
+            self._serve_iem()
+            return
+        super().do_GET()
+
+    def do_HEAD(self):
+        self._no_store = False
+        super().do_HEAD()
+
+    def _serve_iem(self):
+        # Matched against the raw request path: no percent-decoding, no query
+        # string, nothing but the exact shape. Anything else is a plain 404.
+        self._response_etag = None
+        self._response_local_path = None
+        match = IEM_RIDGE_ROUTE.fullmatch(self.path)
+        if not match:
+            self.send_error(HTTPStatus.NOT_FOUND, "Not an IEM pass-through path")
+            return
+        try:
+            status, date, body = fetch_iem_ridge(match.group(1), match.group(2))
+        except UpstreamFailure as failure:
+            status, date, body = failure.status, None, b""
+            self.log_error("IEM pass-through: %s", failure)
+        # send_response() would stamp this server's own Date on the reply, and
+        # this server's clock is the one thing the route must never offer.
+        self.log_request(status)
+        self.send_response_only(status)
+        self.send_header("Server", self.version_string())
+        if date:
+            self.send_header(UPSTREAM_DATE_HEADER, date)
+        self.send_header("Content-Type", "application/json" if body else "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self._no_store = True
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
     def send_head(self):
         # SimpleHTTPRequestHandler's inherited conditional check is based on a
         # whole-second Last-Modified timestamp. Supply a byte-derived ETag and
@@ -117,7 +266,9 @@ class Handler(SimpleHTTPRequestHandler):
         return super().send_head()
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
+        # A forwarded clock is only true at the moment it was fetched; a
+        # cached copy would hand the page an old one.
+        self.send_header("Cache-Control", "no-store" if getattr(self, "_no_store", False) else "no-cache")
         etag = getattr(self, "_response_etag", None)
         if etag:
             self.send_header("ETag", etag)

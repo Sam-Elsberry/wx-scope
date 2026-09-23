@@ -1,11 +1,13 @@
 """Focused regressions for serve.py security headers and malformed requests."""
 
 import http.client
+import json
 import os
 import socket
 import sys
 import tempfile
 import threading
+import time
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -24,7 +26,7 @@ finally:
 
 CSP = serve.CSP
 Handler = serve.Handler
-from http.server import ThreadingHTTPServer  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
 
 EXPECTED_CONNECT_HOSTS = {
@@ -260,6 +262,182 @@ def main():
             etag_server.shutdown()
             etag_server.server_close()
             etag_thread.join(timeout=3)
+    iem_pass_through()
+
+
+# ---------------------------------------------------------------------------
+# #38: the IEM single-site metadata pass-through. A local stand-in plays IEM,
+# so nothing here ever contacts the real service.
+
+IEM_DATE = "Wed, 23 Sep 2026 12:00:00 GMT"
+IEM_BODY = json.dumps({"meta": {"valid": "2026-09-23T11:56:00Z"}}).encode()
+
+
+class FakeIEM(BaseHTTPRequestHandler):
+    """Answers by path; records every request it receives."""
+
+    requests = []
+    routes = {}
+
+    def do_GET(self):
+        FakeIEM.requests.append(self.path)
+        status, headers, body, delay = FakeIEM.routes.get(
+            self.path, (404, {"Date": IEM_DATE}, b"", 0))
+        if delay:
+            time.sleep(delay)
+        # send_response_only: a stand-in that sends no Date must really send none.
+        self.send_response_only(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def upstream(site, code):
+    return serve.IEM_RIDGE_UPSTREAM.format(site=site, code=code)
+
+
+def iem_pass_through():
+    fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeIEM)
+    fake_thread = threading.Thread(target=fake.serve_forever, daemon=True)
+    fake_thread.start()
+    fake_host, fake_port = fake.server_address
+    # A port with nothing serving on it, for the unreachable case.
+    elsewhere = ThreadingHTTPServer(("127.0.0.1", 0), FakeIEM)
+    elsewhere_port = elsewhere.server_address[1]
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(ROOT)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+
+    def get(path):
+        conn = http.client.HTTPConnection(host, port, timeout=10)
+        conn.request("GET", path)
+        response = conn.getresponse()
+        body = response.read()
+        conn.close()
+        return response, body
+
+    no_proxy = "127.0.0.1,localhost"
+    try:
+        with mock.patch.object(serve, "IEM_ORIGIN", "http://%s:%d" % (fake_host, fake_port)), \
+                mock.patch.dict(os.environ, {"no_proxy": no_proxy, "NO_PROXY": no_proxy}):
+            FakeIEM.routes = {
+                upstream("TLX", "N0B"): (200, {"Date": IEM_DATE, "Content-Type": "application/json"},
+                                          IEM_BODY, 0),
+                upstream("FDR", "N0S"): (200, {"Content-Type": "application/json"}, IEM_BODY, 0),
+                upstream("VNX", "N0B"): (200, {"Date": "not a date"}, IEM_BODY, 0),
+                # No zone: a browser would read it as local time.
+                upstream("MLB", "N0B"): (200, {"Date": "Wed, 23 Sep 2026 12:00:00 -0000"}, IEM_BODY, 0),
+                # A non-GMT zone is re-emitted as the same instant in GMT.
+                upstream("OAX", "N0B"): (200, {"Date": "Wed, 23 Sep 2026 07:00:00 -0500"}, IEM_BODY, 0),
+                upstream("BIG", "N0B"): (200, {"Date": IEM_DATE},
+                                         b'"' + b"x" * serve.IEM_MAX_BYTES + b'"', 0),
+                upstream("HTM", "N0B"): (200, {"Date": IEM_DATE}, b"<html>not json</html>", 0),
+                # Points back at the stand-in, so a followed redirect would be recorded.
+                upstream("RDR", "N0B"): (302, {"Date": IEM_DATE, "Location":
+                                               "http://%s:%d/elsewhere" % (fake_host, fake_port)}, b"", 0),
+                upstream("ERR", "N0B"): (503, {"Date": IEM_DATE}, b"", 0),
+            }
+
+            # Only the exact shape is served, and a refused path never reaches IEM.
+            FakeIEM.requests = []
+            for bad in (
+                "/iem/ridge/tlx/N0B_0.json",        # lower case
+                "/iem/ridge/KTLX/N0B_0.json",       # four letters
+                "/iem/ridge/TL/N0B_0.json",
+                "/iem/ridge/TLX/N0Q_0.json",        # another product
+                "/iem/ridge/TLX/N0B_1.json",
+                "/iem/ridge/TLX/N0B_0.json?x=1",    # any query string
+                "/iem/ridge/TLX/N0B_0.json/",
+                "/iem/ridge/%54LX/N0B_0.json",      # percent-encoded
+                "/iem/ridge/../../sw.js",
+                "/iem/ridge/TLX/../../../sw.js",
+                "/iem/ridge/TLX/N0B_0.json%00",
+                "/iem/",
+                "/iem/cache/tile.py/1.0.0/ridge::TLX-N0B-0/7/29/50.png",
+            ):
+                response, _ = get(bad)
+                assert response.status == 404, (bad, response.status)
+                assert response.getheader(serve.UPSTREAM_DATE_HEADER) is None, bad
+            assert FakeIEM.requests == [], FakeIEM.requests
+            print("PASS IEM pass-through serves only ridge/<AAA>/N0B|N0S_0.json and never forwards a refused path")
+
+            FakeIEM.requests = []
+            response, body = get("/iem/ridge/TLX/N0B_0.json")
+            assert response.status == 200
+            assert FakeIEM.requests == [upstream("TLX", "N0B")], FakeIEM.requests
+            assert body == IEM_BODY
+            assert response.getheader(serve.UPSTREAM_DATE_HEADER) == IEM_DATE
+            # This server's own clock is never offered, not even as a plain Date.
+            assert response.getheader("Date") is None
+            assert response.getheader("Content-Type") == "application/json"
+            assert response.getheader("Content-Length") == str(len(IEM_BODY))
+            assert response.getheader("Cache-Control") == "no-store"
+            assert response.getheader("X-Content-Type-Options") == "nosniff"
+            assert response.getheader("Content-Security-Policy") == CSP
+            print("PASS IEM pass-through forwards IEM's own Date as X-Upstream-Date and nothing of its own")
+
+            response, _ = get("/iem/ridge/OAX/N0B_0.json")
+            assert response.getheader(serve.UPSTREAM_DATE_HEADER) == IEM_DATE
+            for site, code in (("FDR", "N0S"), ("VNX", "N0B"), ("MLB", "N0B")):
+                response, body = get("/iem/ridge/%s/%s_0.json" % (site, code))
+                assert response.status == 200 and body == IEM_BODY
+                assert response.getheader(serve.UPSTREAM_DATE_HEADER) is None, site
+                assert response.getheader("Date") is None, site
+            print("PASS no upstream Date (or an unparseable or zoneless one) is never replaced with the local clock")
+
+            response, _ = get("/iem/ridge/XYZ/N0B_0.json")
+            assert response.status == 404
+            assert response.getheader(serve.UPSTREAM_DATE_HEADER) == IEM_DATE
+            response, _ = get("/iem/ridge/ERR/N0B_0.json")
+            assert response.status == 503
+            print("PASS IEM statuses pass through (404 stays 404, with IEM's clock)")
+
+            for site, why in (("BIG", "size cap"), ("HTM", "non-JSON body")):
+                response, body = get("/iem/ridge/%s/N0B_0.json" % site)
+                assert response.status == 502, (why, response.status)
+                assert body == b"", why
+                assert response.getheader(serve.UPSTREAM_DATE_HEADER) is None, why
+            print("PASS an oversized or non-JSON IEM body is refused, not relayed")
+
+            FakeIEM.requests = []
+            response, _ = get("/iem/ridge/RDR/N0B_0.json")
+            assert response.status == 502, response.status
+            assert FakeIEM.requests == [upstream("RDR", "N0B")], FakeIEM.requests
+            print("PASS an IEM redirect is refused, never followed off the host")
+
+            FakeIEM.routes[upstream("SLO", "N0B")] = (200, {"Date": IEM_DATE}, IEM_BODY, 2)
+            with mock.patch.object(serve, "IEM_TIMEOUT_S", 0.5):
+                started = time.monotonic()
+                response, _ = get("/iem/ridge/SLO/N0B_0.json")
+                assert response.status == 504, response.status
+                assert time.monotonic() - started < 1.9
+            assert serve.IEM_TIMEOUT_S == 10
+            print("PASS a slow IEM answer times out as 504")
+
+        # Nothing listening at all is a gateway failure, not an answer about a site.
+        with mock.patch.object(serve, "IEM_ORIGIN", "http://127.0.0.1:%d" % elsewhere_port), \
+                mock.patch.dict(os.environ, {"no_proxy": no_proxy, "NO_PROXY": no_proxy}):
+            elsewhere.server_close()
+            response, _ = get("/iem/ridge/TLX/N0B_0.json")
+            assert response.status in (502, 504), response.status
+            assert response.getheader(serve.UPSTREAM_DATE_HEADER) is None
+        print("PASS an unreachable IEM is a 502/504 with no clock")
+
+        assert serve.IEM_ORIGIN == "https://mesonet.agron.iastate.edu"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        fake.shutdown()
+        fake.server_close()
+        fake_thread.join(timeout=3)
 
 
 if __name__ == "__main__":

@@ -38,8 +38,15 @@ function composite(times, exposeDate) {
   }, { exposeDate });
 }
 
+// #38: single-site metadata comes through serve.py, which forwards IEM's own
+// clock as X-Upstream-Date. Its plain Date is serve.py's (the device clock),
+// so `exposeDate === false` models a response that carries only that one.
 function site(epoch, exposeDate, date) {
-  return response({ meta: { valid: new Date(epoch * 1000).toISOString() } }, { exposeDate, date });
+  const clock = date || new Date().toUTCString();
+  return response({ meta: { valid: new Date(epoch * 1000).toISOString() } }, {
+    date: clock,
+    headers: exposeDate === false ? {} : { 'X-Upstream-Date': clock }
+  });
 }
 
 function satellite(epoch, options) {
@@ -120,6 +127,9 @@ function harness() {
     }
     setOpacity(value) { this.opacity = value; this.options.opacity = value; return this; }
     bindTooltip() { return this; }
+    // mapgl.js's §5.10 hold: while held, the layer requests nothing (#22).
+    holdTiles() { this.held = true; }
+    releaseTiles() { this.held = false; }
   }
 
   class FakeMap {
@@ -127,6 +137,7 @@ function harness() {
     getZoom() { return this.zoom; }
     setZoom(value) { this.zoom = value; }
     removeLayer(layer) { this.layers.delete(layer); layer.removed = true; return this; }
+    hasLayer(layer) { return this.layers.has(layer); }
   }
 
   const L = {
@@ -430,15 +441,39 @@ async function openSatellite(h, epoch, product) {
     assert.match(h.elements.get('frameCacheHelp').textContent, /cached, free/);
   }
 
-  /* D05 — the real browser cannot read an unexposed cross-origin Date. */
+  /* D05 — without IEM's forwarded clock, single-site imagery is refused. The
+     response's own Date is the local server's clock and must not stand in. */
   {
     const h = harness();
     await h.WX.radar.setProduct('site');
     h.setFetcher(() => site(now - 120, false));
     await h.WX.radar.openRadar();
     assert.strictEqual(h.tileLayers.length, 0,
-      'single-site tiles were requested after CORS filtered the source clock');
+      'single-site tiles were requested with no forwarded source clock');
     assert.match(h.elements.get('layerAbout').textContent, /freshness limit cannot be verified/i);
+  }
+
+  /* #38 — a verified forwarded clock draws single-site imagery, measured
+     against IEM's clock rather than the device's. */
+  {
+    const h = harness();
+    await h.WX.radar.setProduct('site');
+    // The device runs an hour fast. Against its own clock this 10-minute-old
+    // scan would read 70 minutes old and be refused.
+    const iemNow = new Date(Date.now() - 3600 * 1000);
+    h.setFetcher(() => site(Math.floor(iemNow.getTime() / 1000) - 600, true, iemNow.toUTCString()));
+    const opening = h.WX.radar.openRadar();
+    await until(() => h.tileLayers.length === 1, 'a forwarded source clock did not draw single-site imagery');
+    assert.ok(h.fetchUrls.every(url => /^iem\/ridge\/[A-Z]{3}\/N0B_0\.json$/.test(url)),
+      'single-site metadata went somewhere other than the same-origin pass-through: ' + h.fetchUrls.join(', '));
+    h.settle(h.tileLayers[0], 2, 0);
+    await opening;
+    assert.strictEqual(h.WX.radar.open, true);
+    assert.strictEqual(h.visibleTiles().length, 1, 'the verified single-site scan was not drawn');
+    assert.match(h.tileLayers[0]._url, /^https:\/\/mesonet\.agron\.iastate\.edu\/cache\/tile\.py\//,
+      'single-site tiles no longer come straight from IEM');
+    assert.doesNotMatch(h.elements.get('radarMapStatus').textContent, /unverified/,
+      'a forwarded IEM clock was not treated as verified');
   }
 
   /* D06 — composite all-error retains verified imagery; partial is explicit. */
@@ -831,6 +866,51 @@ async function openSatellite(h, epoch, product) {
     opacity.oninput();
     assert.strictEqual(verified.opacity, 0.7,
       'opacity rerender hid the retained frame using the replacement metadata index');
+  }
+
+  /* #41 — a frame built while the view-spend gate is up joins the hold, reads
+     as paused rather than failed, and loads normally once the view is bought. */
+  {
+    const h = harness();
+    await openComposite(h, [now - 600]);
+    const verified = h.visibleTiles()[0];
+    // The viewspend.js contract radar relies on: `holding`, and adopt() holding
+    // a layer built under the gate. The gate itself is tested in view-spend.test.js.
+    const gate = {
+      holding: true, adopted: [],
+      adopt(layer) { if (this.holding) { layer.holdTiles(); this.adopted.push(layer); } }
+    };
+    h.WX.viewspend = gate;
+    h.setFetcher(() => composite([now - 300]));
+    const refresh = h.WX.radar.refreshFrame();
+    await until(() => h.tileLayers.length === 2, 'the new frame layer was not created');
+    const pending = h.tileLayers[1];
+    assert.strictEqual(pending.held, true, 'a frame built under the gate requested the gated view');
+    assert.deepStrictEqual(gate.adopted, [pending], 'the new frame was not handed to the gate');
+
+    // Far past the tile wait: a held frame has asked for nothing, so its wait
+    // is paused, not timed out.
+    assert.strictEqual(h.timerCount(4000), 0, 'a held frame\'s tile wait was counting down');
+    for (let i = 0; i < 20; i++) assert.ok(h.fireTimer(250), 'a held wait stopped rechecking the hold');
+    assert.strictEqual(h.elements.get('radarFailureText').textContent, '',
+      'a frame paused by the gate was reported as failed imagery');
+    assert.match(h.elements.get('radarStateTag').textContent, /paused/,
+      'the switch said loading while the gate held the frame');
+    assert.match(h.elements.get('radarMapStatus').textContent, /paused for this view/,
+      'the strip did not say the frame is paused for this view');
+    assert.strictEqual(h.visibleTiles()[0], verified, 'the gate hid the verified frame');
+
+    // The view is bought: the frame gets the full tile wait from here.
+    gate.holding = false;
+    pending.releaseTiles();
+    assert.ok(h.fireTimer(250), 'setup: the held recheck was not armed');
+    assert.strictEqual(h.timerCount(4000), 1, 'release did not restart the full tile wait');
+    h.settle(pending, 2, 0);
+    await refresh;
+    assert.strictEqual(h.visibleTiles()[0], pending, 'the released frame never committed');
+    assert.strictEqual(h.elements.get('radarFailureText').textContent, '');
+    assert.doesNotMatch(h.elements.get('radarStateTag').textContent, /paused/);
+    delete h.WX.viewspend;
   }
 
   /* F05/F21 — every raster shares z4 and satellite UI names stay truthful. */

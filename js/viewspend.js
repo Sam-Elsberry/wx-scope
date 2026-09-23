@@ -61,6 +61,10 @@
   let limitKB = DEFAULT_LIMIT_KB;
   const layers = [];              // {key, label, quote(), targets()}
   let held = false;               // paid layers are currently suppressed
+  // Layers created while the gate was already up (#41). They are not in any
+  // entry's targets() yet — a candidate frame or overlay only joins once it
+  // commits — so the release has to remember them itself or they stay queued.
+  const adopted = new Set();
   let lastQuote = null;
   let pendingOffer = null;        // the cheaper option currently on the gate
 
@@ -221,6 +225,8 @@
   function releaseAll() {
     held = false;
     eachTarget(releaseTiles);
+    for (const lyr of adopted) releaseTiles(lyr);
+    adopted.clear();
     hideGate();
     notifyHold();
   }
@@ -336,9 +342,18 @@
       releaseAll();
     },
 
-    // A layer that commits *after* a held gesture (radar opening while the gate
-    // is up) must not sneak its tiles past the hold.
-    adopt(lyr) { if (held) holdTiles(lyr); },
+    /* A layer created *after* a held gesture must not sneak its tiles past
+       the hold (#41): stepping a radar frame, a poll or product switch, radar
+       opening, a GOES band switch. radar.js and goes.js hand over every tile
+       layer they build, the moment they build it; outside a hold this does
+       nothing. The layer is released with the rest when the view is
+       authorized. The layers do not treat the time spent held as tile
+       failure: see whenReady() in radar.js and tileCandidate() in goes.js. */
+    adopt(lyr) {
+      if (!held || !lyr) return;
+      holdTiles(lyr);
+      adopted.add(lyr);
+    },
 
     initUI() {
       limitKB = readLimit();
@@ -359,7 +374,9 @@
       // A cap crossing mid-gesture must not release what it just held.
       WX.on('data:cap', () => { if (held) settle(); });
       WX.on('data:uncap', () => { if (held) settle(); });
-      WX.on('map', state => { if (!state.open) { held = false; hideGate(); notifyHold(); } });
+      WX.on('map', state => {
+        if (!state.open) { held = false; adopted.clear(); hideGate(); notifyHold(); }
+      });
     }
   };
 
