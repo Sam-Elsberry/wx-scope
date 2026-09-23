@@ -707,7 +707,7 @@
       announceChecked();
       if (e && e.name === 'AbortError' && operation.auto && WX.data.capHit) {
         $('condBody').innerHTML = '<p class="hint">Automatic conditions stopped at the data cap.</p>';
-        setText('condStatus', 'Automatic conditions stopped at the data cap. A manual Refresh conditions remains available at the displayed cost.');
+        setText('condStatus', 'Automatic conditions stopped at the data cap. Manual refresh still works.');
         announceConditions('Automatic conditions stopped at the data cap.');
         return;
       }
