@@ -721,7 +721,7 @@
       ? ' <span class="zone-note">Alert expiry uses this device\'s clock.</span>' : '';
     if (meta.kind === 'checked') {
       el.innerHTML = 'Last checked ' + attemptAge + ' ago.' +
-        (zone ? ' <span class="zone-note">' + WX.escapeHtml(zone) + '</span>' : '') + clockNote;
+        (zone ? ' <span class="zone-note">' + WX.escapeHtml(zone) + '.</span>' : '') + clockNote;
     } else if (meta.kind === 'cached') {
       el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
         ' — showing cached alerts from ' + dataAgeText + ' ago</span>' + clockNote;

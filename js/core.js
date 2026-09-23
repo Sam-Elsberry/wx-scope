@@ -193,7 +193,7 @@ window.WX = window.WX || {};
     if (!zone) return '';
     let local = '';
     try { local = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* ancient engine */ }
-    return zone === local ? '' : 'times shown in ' + zone;
+    return zone === local ? '' : 'Times in ' + zone;
   };
 
   /* ---------- connection indicator ---------- */

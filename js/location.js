@@ -189,7 +189,9 @@
     $('coordsLabel').textContent = placeName ? placeName + '  ·  ' + coords : coords;
     $('coordsLabel').title = coords;
     $('locSourceTag').textContent = source;
-    $('locText').textContent = (placeName || 'Location set') + ' · weather not checked.';
+    // Unmetered, ui.js loads the weather straight away, so don't claim otherwise.
+    $('locText').textContent = (placeName || 'Location set') +
+      (WX.metered && !WX.metered.on ? '.' : ' · weather not checked.');
     ['latIn','lonIn'].forEach(id => $(id).setAttribute('aria-invalid', 'false'));
     $('nameLocBtn').hidden = !!placeName;
     $('nameLocBtn').disabled = !geocoderAllowed();
