@@ -534,6 +534,15 @@ async function openSatellite(h, epoch, product) {
   {
     const h = harness();
     await openComposite(h, [now - 600, now - 300]);
+    // The composite key is RainViewer's published Universal Blue table, so it
+    // is numbered in dBZ and its band edges sit at the table's jumps.
+    assert.match(h.elements.get('legendTitle').textContent, /dBZ/);
+    assert.deepStrictEqual(h.elements.get('legendTicks').children.map(t => t.textContent),
+      ['0', '10', '20', '30', '40', '50', '60', '70']);
+    const bar = h.elements.get('legendScale').style.background;
+    for (const edge of ['#88ddee 21.43%', '#ffee00 50%', '#ff4400 64.29%', '#ffaaff 78.57%', '#ffffff 92.86%']) {
+      assert(bar.includes(edge), 'composite key is missing the published band edge ' + edge);
+    }
     const slider = h.elements.get('histSlider');
     slider.value = '0';
     slider.onchange({ target: slider });

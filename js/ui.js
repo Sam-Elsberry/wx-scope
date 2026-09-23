@@ -115,7 +115,7 @@
     summaryGeneration++;
     $('summaryCopyBtn').disabled = false;
     $('summaryText').value = situationSummary();
-    $('summaryStatus').textContent = 'Select or copy this text. No download is needed.';
+    $('summaryStatus').textContent = 'No download needed.';
     if (!dialog.open) dialog.showModal();
     if ($('summaryText').focus) $('summaryText').focus();
   }
@@ -135,7 +135,7 @@
       if (generation === summaryGeneration) $('summaryStatus').textContent = 'Summary copied.';
     } catch (_) {
       if (generation !== summaryGeneration) return;
-      $('summaryStatus').textContent = 'Clipboard access was refused. Select the text and press Ctrl+C, or use Save text.';
+      $('summaryStatus').textContent = 'Clipboard refused. Press Ctrl+C or use Save text.';
       $('summaryText').focus();
       $('summaryText').select();
     } finally { if (generation === summaryGeneration) control.disabled = false; }
@@ -348,7 +348,7 @@
   }
 
   /* ---------- data cap ---------- */
-  const CAP_NOTE_IDLE = 'Auto-polling stops if the cap is reached. Manual actions still work.';
+  const CAP_NOTE_IDLE = 'Auto-polling stops at the cap; manual still works.';
   let pausedByCap = null;
 
   function onCapReached(info) {
@@ -874,6 +874,75 @@
     };
   }
 
+  /* ---------- metered / unmetered ----------
+     On an unmetered line, a place is "show me the weather", not a menu of
+     priced buttons: alerts, conditions and radar load as soon as there is a
+     location, the switch is flipped to unmetered, or the app opens on a saved place.
+     Each goes through its own button's normal path, so the meter charges it
+     exactly as a click would. A set cap still stops it (§5.8). */
+  function renderMetered() {
+    const btn = $('meteredBtn');
+    if (!btn || !WX.metered) return;
+    const on = WX.metered.on;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.textContent = on ? 'Metered' : 'Unmetered';
+    btn.title = on
+      ? 'Asks before big downloads and shows costs. Click to stop asking.'
+      : 'Loads weather without asking. Usage is still counted. Click to ask first again.';
+  }
+  function autoLoad() {
+    if (!WX.metered || WX.metered.on || !WX.hasLocation() || (WX.data && WX.data.capHit)) return;
+    const alertsBtn = $('alertsCheckBtn');
+    if (!WX.alerts.everChecked && alertsBtn && !alertsBtn.disabled) alertsBtn.click();
+    const condBtn = $('condBtn');
+    if (!WX.conditions.summary() && condBtn && !condBtn.disabled) condBtn.click();
+    if (!WX.radar.open && !WX.radar.loading) WX.radar.openRadar();
+  }
+  // After every other 'location' listener has reset its module for the new place.
+  const autoLoadSoon = () => setTimeout(autoLoad, 0);
+
+  /* ---------- info markers ----------
+     Short help lives behind a visible "i" marker rather than in the page or
+     in a native title (which waits a second, ignores the keyboard and gives no
+     hint that it exists). One floating box serves every marker; it is placed
+     in the viewport, not in the sidebar, so the sidebar's scroll box cannot
+     clip it. */
+  function initInfoTips() {
+    if (typeof document.createElement !== 'function' || !document.body) return;
+    const tip = document.createElement('div');
+    tip.className = 'info-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    let owner = null;
+    const hide = () => { tip.hidden = true; owner = null; };
+    const show = el => {
+      owner = el;
+      tip.textContent = el.dataset.tip;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const w = tip.offsetWidth, h = tip.offsetHeight, pad = 8;
+      let left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), window.innerWidth - w - pad);
+      let top = r.bottom + 6;
+      if (top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 6);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    };
+    const markerOf = target => target && target.closest ? target.closest('.info[data-tip]') : null;
+    document.addEventListener('mouseover', e => { const el = markerOf(e.target); if (el) show(el); });
+    document.addEventListener('mouseout', e => { if (markerOf(e.target) === owner && document.activeElement !== owner) hide(); });
+    document.addEventListener('focusin', e => { const el = markerOf(e.target); if (el) show(el); else if (owner) hide(); });
+    document.addEventListener('focusout', e => { if (markerOf(e.target) === owner) hide(); });
+    // A click toggles, so it also works without hover; Escape closes.
+    document.addEventListener('click', e => {
+      const el = markerOf(e.target);
+      if (el) { e.preventDefault(); if (owner === el && !tip.hidden) hide(); else show(el); }
+      else if (owner) hide();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && owner) hide(); }, true);
+    window.addEventListener('scroll', () => { if (owner) hide(); }, true);
+  }
+
   /* ---------- boot ---------- */
   function boot() {
     // Cap listeners must exist before core evaluates persisted usage. Modules
@@ -894,6 +963,10 @@
     // that actually survive the gesture.
     if (WX.viewspend && WX.viewspend.initUI) WX.viewspend.initUI();
     initLayersMenu();
+    // Registered before initCore(): it emits data:ready synchronously, and a
+    // listener added afterwards never heard it, so opening the app on a saved
+    // place left the weather unloaded even when unmetered.
+    WX.on('data:ready', autoLoadSoon);
     WX.initCore();
 
     $('sidebarBtn').onclick = toggleSidebar;
@@ -908,6 +981,14 @@
       link.href = url; link.download = 'wx-scope-summary.txt'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    if ($('meteredBtn') && WX.metered) $('meteredBtn').onclick = () => {
+      WX.metered.set(!WX.metered.on);
+      WX.toast(WX.metered.on ? 'Metered: asks before big downloads' : 'Unmetered: loads without asking');
+    };
+    WX.on('metered', () => { renderMetered(); autoLoadSoon(); });
+    WX.on('location', autoLoadSoon);
+    renderMetered();
+    initInfoTips();
     if ($('changeLocationBtn')) $('changeLocationBtn').onclick = openLocation;
     if ($('locationCancelBtn')) $('locationCancelBtn').onclick = closeLocation;
     if ($('watchAddBtn')) $('watchAddBtn').onclick = openLocation;

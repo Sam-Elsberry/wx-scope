@@ -467,7 +467,7 @@ async function flush(count = 8) {
     storage: { location: { lat: 35, lon: -97, source: 'manual', name: 'x'.repeat(161) } }
   });
   assert.strictEqual(oversizedRestore.$('locSourceTag').textContent, 'manual');
-  assert.strictEqual(oversizedRestore.$('locText').textContent, 'Location set from manual. Weather not checked for this place.');
+  assert.strictEqual(oversizedRestore.$('locText').textContent, 'Location set · weather not checked.');
   assert.strictEqual(oversizedRestore.stored.get('location').name, null,
     'oversized restored location name survived normalization');
 
@@ -476,7 +476,7 @@ async function flush(count = 8) {
   });
   assert.strictEqual(invalidSourceRestore.$('locSourceTag').textContent, 'saved',
     'non-string restored source reached the UI');
-  assert.strictEqual(invalidSourceRestore.$('locText').textContent, 'Home. Weather not checked for this place.');
+  assert.strictEqual(invalidSourceRestore.$('locText').textContent, 'Home · weather not checked.');
   assert.strictEqual(invalidSourceRestore.stored.get('location').source, 'saved',
     'invalid restored source was not normalized in persistence');
 

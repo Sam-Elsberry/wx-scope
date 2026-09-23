@@ -44,7 +44,9 @@ async function fixture(browser, options = {}) {
   const context = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 720 },
     deviceScaleFactor: options.scale || 1, serviceWorkers: 'block', geolocation: { latitude: 35.47, longitude: -97.52 },
     permissions: ['geolocation'], reducedMotion: 'reduce' });
-  const storage = Object.assign({ basemap: false, townLabels: false }, options.storage || {});
+  // These scenarios test the ask-first contract, which is Metered mode. The app
+  // defaults to Unmetered; M01 covers that default by passing metered: false.
+  const storage = Object.assign({ basemap: false, townLabels: false, metered: true }, options.storage || {});
   await context.addInitScript(values => {
     for (const [key, value] of Object.entries(values)) localStorage.setItem('wxscope.' + key, JSON.stringify(value));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('Fixture clipboard refusal'); } } });
@@ -124,8 +126,8 @@ async function run() {
         // #21: without a geocoder proxy, served search uses the offline city/ZIP
         // index. It is enabled, but boot must not have fetched the index.
         assert(await h.page.locator('#searchIn').isEnabled());
-        assert.match(await text(h.page, '#searchBtn'), /city\/ZIP index/);
-        assert.match(await text(h.page, '#geocodeNote'), /City and ZIP search work offline/i);
+        assert.match(await h.page.locator('#searchBtn').getAttribute('title'), /city\/ZIP index/);
+        assert.match(await text(h.page, '#geocodeNote'), /City\/ZIP search works offline/i);
         assert(await h.page.locator('#locBtn').isVisible());
         assert.strictEqual(h.state.requests.length, 0, 'boot spent provider data');
         await locationViaUI(h.page, '35north', -97.52);
@@ -140,6 +142,61 @@ async function run() {
         assert(await h.page.locator('#startRadarBtn').isVisible());
         assert.deepStrictEqual(h.state.errors, []);
         await shot(h.page, 'onboarding-1280x720');
+      } finally { await h.context.close(); }
+    });
+
+    await step('M01 unmetered default loads weather on location and drops price tags', async () => {
+      const h = await fixture(browser, { storage: { metered: false } });
+      try {
+        assert.strictEqual(await text(h.page, '#meteredBtn'), 'Unmetered');
+        assert.strictEqual(h.state.requests.length, 0, 'boot spent provider data with no location');
+        await locationViaUI(h.page, 35.47, -97.52);
+        await h.page.waitForFunction(() => WX.alerts.everChecked);
+        const urls = () => h.state.requests.map(r => r.url).join(' ');
+        await h.page.waitForFunction(() => WX.radar.open || WX.radar.loading);
+        assert.match(urls(), /api\.weather\.gov\/alerts/, 'alerts were not checked automatically');
+        assert.match(urls(), /api\.weather\.gov\/points/, 'conditions were not read automatically');
+        assert.doesNotMatch(await text(h.page, '#alertsCheckBtn'), /KB/, 'unmetered button still shows a price');
+        await h.page.locator('#meteredBtn').click();
+        assert.strictEqual(await text(h.page, '#meteredBtn'), 'Metered');
+        assert.match(await text(h.page, '#alertsCheckBtn'), /KB/, 'metered button lost its price');
+      } finally { await h.context.close(); }
+    });
+
+    await step('M02 unmetered boot on a saved place loads weather without a click', async () => {
+      // initCore() emits data:ready synchronously; a listener registered after
+      // it never fired, so a reload on a saved place stayed unchecked.
+      const h = await fixture(browser, { storage: { metered: false, location } });
+      try {
+        await h.page.waitForFunction(() => WX.alerts.everChecked, null, { timeout: 10000 });
+        assert.match(h.state.requests.map(r => r.url).join(' '), /api\.weather\.gov\/alerts/);
+      } finally { await h.context.close(); }
+    });
+
+    await step('M03 info markers show their help and the cost table fits the sidebar', async () => {
+      const h = await fixture(browser, { storage: { location }, viewport: { width: 1440, height: 900 } });
+      try {
+        const markers = await h.page.locator('.info[data-tip]').count();
+        assert(markers >= 6, 'expected visible info markers, found ' + markers);
+        await h.page.locator('#dataDetails > summary').click();
+        const marker = h.page.locator('#dataDetails .info[data-tip]').first();
+        await marker.scrollIntoViewIfNeeded();
+        await marker.hover();
+        const tip = h.page.locator('.info-tip');
+        await tip.waitFor({ state: 'visible' });
+        assert.strictEqual(await tip.textContent(), await marker.getAttribute('data-tip'));
+        const box = await tip.boundingBox();
+        assert(box.x >= 0 && box.x + box.width <= 1440 && box.y >= 0 && box.y + box.height <= 900, 'tooltip left the viewport');
+        await h.page.keyboard.press('Escape');
+        await tip.waitFor({ state: 'hidden' });
+        await marker.focus();
+        await tip.waitFor({ state: 'visible' });
+        const overflow = await h.page.evaluate(() => {
+          const table = document.querySelector('.cost-table');
+          const costs = table.closest('.costs').getBoundingClientRect();
+          return [...table.querySelectorAll('td')].filter(td => td.getBoundingClientRect().right > costs.right + 1 || td.scrollWidth > td.clientWidth + 1).map(td => td.textContent);
+        });
+        assert.deepStrictEqual(overflow, [], 'cost table cells overflow the panel');
       } finally { await h.context.close(); }
     });
 
@@ -222,8 +279,34 @@ async function run() {
         await h.page.locator('#watchDetailCloseBtn').click();
         h.state.alertFailure = true;
         await h.page.evaluate(() => WX.alerts.load());
-        assert.match(await text(h.page, '#alertRequestStatus'), /failed|could not|couldn.t/i);
+        // A retained result: the stale line says the check failed, once, and
+        // keeps its unconfirmed warning and age.
+        const staleBody = await h.page.locator('#panelAlerts .panel-body').evaluate(el => Array.from(el.children).filter(c => !c.classList.contains('sr-only')).map(c => c.innerText).join('\n'));
+        assert.strictEqual((staleBody.match(/could not check/gi) || []).length, 1, staleBody);
+        assert.match(await text(h.page, '#alertsMeta .stale-note'), /could not check NWS alerts — showing (cached alerts from|unconfirmed alerts last confirmed) \S+ ago/);
+        assert.match(await text(h.page, '#alertRequestStatus'), /Details/);
         assert.match(await text(h.page, '#alertsList'), /Severe Thunderstorm/);
+        assert.deepStrictEqual(h.state.errors, []);
+      } finally { await h.context.close(); }
+    });
+
+    await step('Q11 alert failure with no prior result is said once', async () => {
+      const h = await fixture(browser, { storage: { location } });
+      try {
+        h.state.alertFailure = true;
+        await h.page.evaluate(() => WX.alerts.load());
+        const body = await h.page.locator('#panelAlerts .panel-body').evaluate(el => Array.from(el.children).filter(c => !c.classList.contains('sr-only')).map(c => c.innerText).join('\n'));
+        assert.strictEqual((body.match(/could not check/gi) || []).length, 1, body);
+        assert.doesNotMatch(body, /No active NWS alerts/);
+        const said = await text(h.page, '#alertsAnnounce');
+        assert.match(said, /^Could not check NWS alerts\. No confirmed alert list/);
+        assert.doesNotMatch(said, /No active NWS alerts/);
+        assert.match(await text(h.page, '#alertsList .stale-note'), /Could not check NWS alerts · no confirmed alert list/);
+        assert.match(await text(h.page, '#alertsMeta'), /^Last attempt \S+ ago\.$/);
+        assert.match(await text(h.page, '#alertsCheckBtn'), /^Check alerts/);
+        assert.strictEqual(await h.page.locator('#alertsCheckBtn').isDisabled(), false);
+        await h.page.locator('#alertRequestStatus details > summary').click();
+        assert.match(await text(h.page, '#alertRequestStatus details'), /HTTP 503/);
         assert.deepStrictEqual(h.state.errors, []);
       } finally { await h.context.close(); }
     });

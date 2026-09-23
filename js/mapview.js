@@ -237,10 +237,12 @@
   }
 
   function basemapAllowance() {
-    if (!WX.data || !WX.data.cap) return BASEMAP_AUTO_LIMIT_BYTES;
+    // Unmetered lifts the automatic limit; a set cap still applies.
+    const auto = WX.metered && !WX.metered.on ? Infinity : BASEMAP_AUTO_LIMIT_BYTES;
+    if (!WX.data || !WX.data.cap) return auto;
     const used = WX.data.capScope === 'today' ? WX.data.todayBytes : WX.data.totalBytes;
     const left = Math.max(0, WX.data.cap * 1048576 - used);
-    return Math.min(BASEMAP_AUTO_LIMIT_BYTES, left * BASEMAP_CAP_SHARE);
+    return Math.min(auto, left * BASEMAP_CAP_SHARE);
   }
 
   function basemapStatus(text) {
@@ -786,6 +788,7 @@
       // The basemap is still the most expensive source and pauses here.
       WX.on('data:cap', () => { reconcileBasemap(); });
       WX.on('data:uncap', () => { reconcileBasemap(); });
+      WX.on('metered', () => { reconcileBasemap(); });
 
       // Core restores the persisted usage/cap before this event. Creating the
       // map any earlier could auto-load a basemap for a session that is already

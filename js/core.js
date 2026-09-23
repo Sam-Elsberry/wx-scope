@@ -193,7 +193,7 @@ window.WX = window.WX || {};
     if (!zone) return '';
     let local = '';
     try { local = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* ancient engine */ }
-    return zone === local ? '' : 'times shown in ' + zone;
+    return zone === local ? '' : 'Times in ' + zone;
   };
 
   /* ---------- connection indicator ---------- */
@@ -2092,6 +2092,30 @@ window.WX = window.WX || {};
     WX.setConn('good', 'ready');
     WX.emit('data:ready', { capHit: capHit });
   };
+
+  /* ---------- metered connection ----------
+     One switch for whether the owner is counting bytes right now. Unmetered
+     is the default (owner's call): the view gates stop asking, prices drop off
+     the buttons, and setting a location loads alerts, conditions and radar
+     straight away (ui.js). Metered is the app as documented in §2: pan/zoom
+     gates ask before a wide view, buttons quote their price, and nothing loads
+     until it is asked for. The meter counts everything either way, and an
+     explicit cap still wins — a cap is the user asking to be stopped, which
+     outranks "don't ask me". */
+  let metered = WX.store.bool('metered', false);
+  WX.metered = {
+    get on() { return metered; },
+    set(on) {
+      metered = on !== false;
+      WX.store.set('metered', metered);
+      if (document.body) document.body.classList.toggle('unmetered', !metered);
+      WX.emit('metered', { on: metered });
+      return metered;
+    },
+    // A price suffix for a button label, or nothing on an unmetered line.
+    tag(text) { return metered ? text : ''; }
+  };
+  if (document.body) document.body.classList.toggle('unmetered', !metered);
 
   WX.test = WX.test || {};
   WX.test.rollUsage = (value, date) => rolled(Object.assign({}, value), date);

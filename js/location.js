@@ -8,6 +8,9 @@
   'use strict';
 
   const $ = WX.$;
+  // Price suffix for a button label; empty on an unmetered connection.
+
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
 
   // Direct browser traffic cannot enforce Nominatim's aggregate request limit
   // across every tab and user of a deployment. Geocoding is therefore disabled
@@ -87,7 +90,7 @@
   }
 
   function geocoderUnavailableText(action) {
-    return action + ' is unavailable here. Use device location or coordinates; local nicknames are available when saving a place.';
+    return action + ' is unavailable here (no proxy).';
   }
 
   function cacheRead(key) {
@@ -186,7 +189,9 @@
     $('coordsLabel').textContent = placeName ? placeName + '  ·  ' + coords : coords;
     $('coordsLabel').title = coords;
     $('locSourceTag').textContent = source;
-    $('locText').textContent = (placeName || 'Location set from ' + source) + '. Weather not checked for this place.';
+    // Unmetered, ui.js loads the weather straight away, so don't claim otherwise.
+    $('locText').textContent = (placeName || 'Location set') +
+      (WX.metered && !WX.metered.on ? '.' : ' · weather not checked.');
     ['latIn','lonIn'].forEach(id => $(id).setAttribute('aria-invalid', 'false'));
     $('nameLocBtn').hidden = !!placeName;
     $('nameLocBtn').disabled = !geocoderAllowed();
@@ -625,13 +630,13 @@
   }
   function renderSaved() {
     const box = $('savedList'), list = savedList();
-    if ($('savedLimit')) $('savedLimit').textContent = list.length + ' of ' + MAX_SAVED + ' places saved · local to this browser';
+    if ($('savedLimit')) $('savedLimit').textContent = list.length + ' of ' + MAX_SAVED + ' saved';
     box.innerHTML = list.length ? list.map((p, i) =>
       '<div class="saved-item">' +
         '<button class="saved-go" data-i="' + i + '" title="' + p.lat.toFixed(3) + ', ' + p.lon.toFixed(3) + '">' + WX.escapeHtml(p.name) + '</button>' +
         '<button class="saved-rename btn xs" data-rename="' + i + '" aria-label="Rename ' + WX.escapeHtml(p.name) + '">Rename</button>' +
         '<button class="saved-del" data-del="' + i + '" aria-label="Remove ' + WX.escapeHtml(p.name) + '" title="Remove ' + WX.escapeHtml(p.name) + '">×</button></div>'
-    ).join('') : '<p class="note">Save this location to give it a local nickname and check it again easily.</p>';
+    ).join('') : '<p class="note">No saved places yet.</p>';
     box.querySelectorAll('.saved-go').forEach(b => {
       b.onclick = () => { const p = savedList()[Number(b.dataset.i)]; if (p) { apply(p.lat, p.lon, 'saved', {name:p.name}); focusNode($('changeLocationBtn')); } };
     });
@@ -719,7 +724,7 @@
   function setPicking(on) {
     // Location owns the map independently of weather imagery.
     if (on && !WX.mapview.map) {
-      $('locText').textContent = 'Choose device location or coordinates first to open the map, then pick a point.';
+      $('locText').textContent = 'Set a location first to open the map.';
       return;
     }
     picking = on;
@@ -728,7 +733,7 @@
     $('pinBtn').classList.toggle('active', on);
     $('pinBtn').setAttribute('aria-pressed', String(on));
     if (on) $('locText').textContent = 'Click the map to use a new location. Cancel keeps the current place.';
-    else { $('locText').textContent = 'Map picking ended. Current location retained until a new point is chosen.'; focusNode($('pinBtn')); }
+    else { $('locText').textContent = 'Map picking ended. Location unchanged.'; focusNode($('pinBtn')); }
   }
 
   WX.location = {
@@ -766,14 +771,15 @@
       $('searchIn').disabled = !searching;
       $('searchBtn').disabled = !searching;
       setSearchResultsOpen(false);
-      $('searchBtn').textContent = geocoding ? 'Search · ~0.5 KB'
-        : localOnly ? 'Search · city/ZIP index' : 'Search unavailable';
+      $('searchBtn').textContent = geocoding ? 'Search' + priceTag(' · ~0.5 KB')
+        : localOnly ? 'Search' : 'Search unavailable';
+      $('searchBtn').title = localOnly && !geocoding ? 'Searches the offline city/ZIP index' : '';
       $('nameLocBtn').onclick = () => {
         if (WX.hasLocation()) reverseLookup(WX.state.lat, WX.state.lon);
       };
       $('nameLocBtn').disabled = !geocoding;
       $('nameLocBtn').textContent = geocoding
-        ? 'Name this location · ~1 KB' : 'Naming unavailable';
+        ? 'Name this location' + priceTag(' · ~1 KB') : 'Naming unavailable';
       if ($('costSearch')) $('costSearch').textContent = geocoding ? '~0.5 KB'
         : localOnly ? 'free after one-time index download' : 'proxy required';
       if ($('costName')) $('costName').textContent = geocoding ? '~1 KB' : 'proxy required';
@@ -866,22 +872,22 @@
         WX.store.del('location');
       }
       $('geocodeNote').textContent = geocoding
-        ? 'Search is available. Search sends only the words you submit; naming sends coordinates when requested.'
+        ? 'Search is available.'
         : localOnly
-          ? 'Street-address search and naming a location need a configured proxy and are unavailable here. ' +
-            'City and ZIP search work offline from a one-time index download; save local nicknames too.'
-          : 'Search unavailable here (launch with run.cmd or serve.py for offline city/ZIP search). ' +
-            'Use device location or coordinates, and save local nicknames.';
+          ? 'City/ZIP search works offline. Addresses need a proxy.'
+          : 'Search unavailable here.';
       if ($('geocoderConfigStatus')) $('geocoderConfigStatus').textContent = geocoding
         ? 'Configured proxy: ' + NOMINATIM
         : localOnly
-          ? 'No geocoder proxy is configured. City/ZIP search uses the built-in offline index; street addresses need a proxy.'
-          : 'No valid geocoder proxy is configured. The included server serves local files only.';
+          ? 'No geocoder proxy is configured, so street-address search and naming a location are unavailable. ' +
+            'City and ZIP search use the built-in offline index (a one-time download). Local nicknames work when saving a place.'
+          : 'No valid geocoder proxy is configured. The included server serves local files only. ' +
+            'Launch with run.cmd or serve.py for offline city/ZIP search.';
       if ($('emptyLocationCopy')) $('emptyLocationCopy').textContent = geocoding
-        ? 'Use device location, search for a place, or enter coordinates.'
+        ? 'Or search for a place in the sidebar.'
         : localOnly
-          ? 'Use device location, search by city or ZIP, or enter coordinates.'
-          : 'Use device location or enter coordinates. Search is unavailable here.';
+          ? 'Or search by city or ZIP in the sidebar.'
+          : 'Search is unavailable here.';
 
     }
   };

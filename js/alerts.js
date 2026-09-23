@@ -15,6 +15,9 @@
   'use strict';
 
   const $ = WX.$;
+  // Price suffix for a button label; empty on an unmetered connection.
+
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
   const SEV_RANK = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3, Unknown: 4 };
   const ALERT_CACHE_VERSION = 2;
   const ALERT_CLOCK_VERSION = 1;
@@ -152,7 +155,7 @@
       ? 'Checking alerts… Previous warnings remain visible with their original dates.' : 'Checking alerts…';
     const slowTimer = setTimeout(() => {
       if (requestIsCurrent(requestLocationSeq, lat, lon) && $('alertsCheckBtn').disabled && $('alertRequestStatus'))
-        $('alertRequestStatus').textContent = 'Still waiting for NWS alerts… The request will time out if the source does not answer.';
+        $('alertRequestStatus').textContent = 'Still waiting for NWS alerts…';
     }, 6000);
     try {
       const res = await WX.trackedFetch(
@@ -183,15 +186,18 @@
     } catch (e) {
       if (requestIsCurrent(requestLocationSeq, lat, lon)) {
         showFailure(e);
-        if ($('alertRequestStatus')) $('alertRequestStatus').innerHTML = 'Could not check NWS alerts. ' +
-          (features.length ? 'Retaining the previous dated result. ' : 'No checked result is available. ') +
-          'Use Check alerts to retry · ' + alertCost() + '.<details><summary>Details</summary>' + WX.escapeHtml(e.message) + '</details>';
+        // The failure itself is stated once: by the list headline when there
+        // is nothing to show, or by the stale meta line over a retained
+        // result. The Check alerts button (with its price) is the retry, so
+        // this line only carries the technical detail.
+        if ($('alertRequestStatus')) $('alertRequestStatus').innerHTML =
+          '<details><summary>Details</summary>' + WX.escapeHtml(e.message) + '</details>';
       }
       return false;
     } finally {
       clearTimeout(slowTimer);
       if (requestIsCurrent(requestLocationSeq, lat, lon)) {
-        $('alertsCheckBtn').disabled = false; $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+        $('alertsCheckBtn').disabled = false; $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
       }
     }
   }
@@ -212,6 +218,14 @@
     }
     if (err.name === 'AbortError') return 'the request timed out';
     return 'could not check NWS alerts';
+  }
+
+  // The one line that says a check failed when nothing defensible is left to
+  // show. It must never read like "no alerts": the list is unknown, not empty.
+  function failureHeadline(err, reason) {
+    if (err && err.message === 'HTTP 400') return reason.charAt(0).toUpperCase() + reason.slice(1) + '.';
+    return (err && err.name === 'AbortError' ? 'NWS alerts check timed out' : 'Could not check NWS alerts') +
+      ' · no confirmed alert list';
   }
 
   // A failed check should not wipe what we last knew — on a bad connection the
@@ -249,7 +263,7 @@
       features = [];
       newIds = new Set();
       expiredFeatures = new Set();
-      $('alertsList').innerHTML = '<p class="hint">' + WX.escapeHtml(reason) + '</p>';
+      $('alertsList').innerHTML = '<p class="hint stale-note">' + WX.escapeHtml(failureHeadline(err, reason)) + '</p>';
       renderCount();
       renderUrgent();
       renderAnnouncements();
@@ -623,7 +637,7 @@
     if (!currentMeta || currentMeta.kind === 'unchecked') {
       return WX.hasLocation()
         ? 'NWS alerts have not been checked for this location.'
-        : 'NWS alerts have not been checked because no location is set.';
+        : 'NWS alerts not checked: no location set.';
     }
     if (currentMeta.kind === 'checked') return null;
     const why = currentMeta.reason ? ' (' + currentMeta.reason + ')' : '';
@@ -670,11 +684,19 @@
       return {
         list: WX.hasLocation()
           ? 'NWS alerts have not been checked for this location.'
-          : 'NWS alerts have not been checked because no location is set.',
+          : 'NWS alerts not checked: no location set.',
         urgent: ''
       };
     }
     const live = activeFeatures();
+    // Nothing defensible is shown: say the check failed, never "no alerts".
+    if (currentMeta.kind === 'failed' && !live.length) {
+      const why = currentMeta.reason || 'could not check NWS alerts';
+      return {
+        list: why.charAt(0).toUpperCase() + why.slice(1) + '. No confirmed alert list; Check alerts retries.',
+        urgent: ''
+      };
+    }
     const unconfirmed = currentMeta && currentMeta.kind !== 'checked'
       ? (currentMeta.kind === 'cached'
         ? ' Unconfirmed; these are cached alerts.'
@@ -718,7 +740,7 @@
       ? ' <span class="zone-note">Alert expiry uses this device\'s clock.</span>' : '';
     if (meta.kind === 'checked') {
       el.innerHTML = 'Last checked ' + attemptAge + ' ago.' +
-        (zone ? ' <span class="zone-note">' + WX.escapeHtml(zone) + '</span>' : '') + clockNote;
+        (zone ? ' <span class="zone-note">' + WX.escapeHtml(zone) + '.</span>' : '') + clockNote;
     } else if (meta.kind === 'cached') {
       el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
         ' — showing cached alerts from ' + dataAgeText + ' ago</span>' + clockNote;
@@ -727,8 +749,8 @@
         ' — showing unconfirmed alerts last confirmed ' + dataAgeText + ' ago' +
         ' (attempt ' + attemptAge + ' ago)</span>' + clockNote;
     } else {
-      el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
-        ' — no confirmed alerts, last attempt ' + attemptAge + ' ago</span>';
+      // The list headline already says what failed; this line only ages it.
+      el.innerHTML = '<span class="stale-note">Last attempt ' + attemptAge + ' ago.</span>';
     }
   }
 
@@ -836,7 +858,7 @@
       return;
     }
     if (!poller.running) {
-      el.textContent = 'Enable automatic checking to choose a frequency and faster severe-weather checks.';
+      el.textContent = 'Turn on auto-check to choose a frequency.';
       el.className = 'note';
       return;
     }
@@ -1114,7 +1136,7 @@
       // persisted baseline against the already-restored coordinates here.
       restoreSeenBaseline();
       $('alertsCheckBtn').onclick = load;
-      $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+      $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
       if ($('costAlerts')) $('costAlerts').textContent = alertCost();
       if ($('watchDetailCloseBtn')) $('watchDetailCloseBtn').onclick = closeWatchDetails;
       $('autoToggle').onchange = syncPoller;
@@ -1122,6 +1144,12 @@
       $('adaptToggle').onchange = syncPoller;
       $('watchBtn').onclick = checkSaved;
       if ($('watchFilter')) $('watchFilter').onchange = e => setWatchFilter(e.target.value);
+      WX.on('metered', () => {
+        const btn = $('alertsCheckBtn');
+        if (!btn.disabled && /^Check alerts/.test(btn.textContent)) {
+          btn.textContent = 'Check alerts' + priceTag(' · ' + alertCost());
+        }
+      });
       WX.on('saved:changed', renderWatchCost);
       renderWatchCost();
 
@@ -1184,7 +1212,7 @@
         // failure line, and neither describes this place. Clear it here.
         if ($('alertRequestStatus')) $('alertRequestStatus').textContent = '';
         $('alertsCheckBtn').disabled = false;
-        $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+        $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
         renderUnchecked();
         renderMeta();
         renderCount();

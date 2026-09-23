@@ -587,6 +587,13 @@ location and the details dialog says so. Every stamp names its zone either way.
 
 ## Keeping the data down
 
+**Metered or unmetered.** The app starts **Unmetered**: it loads alerts,
+conditions and radar as soon as you pick a place, never asks before wide views,
+and leaves price tags off the buttons. On a metered line, click **Unmetered**
+in the top bar to switch to **Metered**, which turns on everything this section
+describes. Usage is counted in the DATA panel either way, and a data cap you
+set always stops everything.
+
 This is the constraint the whole app is built around, so it shows up in ten
 places:
 
