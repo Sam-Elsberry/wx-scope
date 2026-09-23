@@ -525,7 +525,12 @@
       const startS = past[0].time;
       const endS = past[past.length - 1].time + (REGIONAL_MAX_AHEAD_FRAMES + 1) * COMPOSITE_CADENCE_S;
       for (const src of REGIONAL_SOURCES) {
-        data.regional[src.id] = await loadRegionalListing(src, startS, endS);
+        // Nothing in view is this source's: its listing would be bytes
+        // spent on imagery nobody sees, on every poll. Its tiles stay
+        // RainViewer's until an update made over its coverage asks.
+        data.regional[src.id] = regionalInView(src)
+          ? await loadRegionalListing(src, startS, endS)
+          : { ok: false, skipped: true, times: [], clockSkewMs: null };
       }
       return data;
     });
@@ -542,6 +547,10 @@
     } catch (e) {
       return { ok: false, times: [], clockSkewMs: null, error: (e && e.message) || 'request failed' };
     }
+  }
+
+  function regionalInView(src) {
+    return viewTiles(PRODUCTS.refl.nativeZoom).some(t => t && tileCoverage(src.boxes, t.z, t.x, t.y) !== 'out');
   }
 
   function isoMinute(epochS) { return isoOf(epochS).replace(/:\d\dZ$/, 'Z'); }
@@ -697,7 +706,12 @@
       'before that time, so the label can run slightly ahead of the newest scan inside it.';
     const failures = REGIONAL_SOURCES.map(src => {
       const r = reflMeta && reflMeta.regional && reflMeta.regional[src.id];
-      return r && !r.ok ? ' ' + src.title + ' is unavailable (' + r.error + '), so RainViewer is drawn there instead.' : '';
+      if (!r || r.ok) return '';
+      if (r.skipped) {
+        // Asked for only when its coverage is in view; say when it will be.
+        return regionalInView(src) ? ' ' + src.title + ' loads with the next radar update; until then RainViewer is drawn there.' : '';
+      }
+      return ' ' + src.title + ' is unavailable (' + r.error + '), so RainViewer is drawn there instead.';
     }).join('');
     let text;
     if (on.regional.length && on.rv) {
@@ -1358,7 +1372,7 @@
     const frame = framePrice(pricingFrame()).ceiling;
     const overhead = isSiteProduct() ? 'up to ' + SITE_MAX_PROBES + ' small site metadata requests' :
       isSatProduct() ? '2–' + (1 + SAT_MAX_TIME_PROBES) + ' small header probes' :
-      (1 + REGIONAL_SOURCES.length) + ' small metadata requests';
+      'up to ' + (1 + REGIONAL_SOURCES.length) + ' small metadata requests';
     const actionQuote = '~' + WX.fmtBytes(frame) + ' tiles + ' + overhead;
     // The visible quote names the selected product, because satellite tiles are
     // the heaviest thing here at low zoom and calling them "radar tiles" would

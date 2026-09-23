@@ -414,16 +414,37 @@ function harness(opts) {
   {
     // A frame ahead of RainViewer, viewed outside the US: the time printed is
     // the RainViewer imagery actually shown, never IEM's newer mark.
-    const h = harness({ center: { lat: 51.5, lng: -0.1 }, zoom: 7 });
+    // Opened over the US (so the listing is fetched), then panned away.
+    const h = harness({ center: { lat: 38, lng: -97 }, zoom: 8 });
     h.setRainViewer(async () => rainviewer(rvTimes));
     h.setIem(async () => listing([T0 + 1200, T0 + 1800], T0 + 1800 + 30));
     await h.open();
+    assert.strictEqual(h.text('histTime'), 'T' + (T0 + 1800), 'over the US the frame is not IEM\'s newer time');
+    h.moveTo({ lat: 51.5, lng: -0.1 }, 7);
     const f = h.WX.test.shownFrame();
     assert.strictEqual(f.time, T0 + 1800);
     assert.strictEqual(f.rvTime, T0 + 1200);
     assert.strictEqual(h.text('histTime'), 'T' + (T0 + 1200), 'the timeline named IEM\'s time over RainViewer imagery');
     assert.strictEqual(h.text('captionText'), 'composite generation · T' + (T0 + 1200));
     console.log('PASS a frame ahead of RainViewer is labelled with the RainViewer time it shows outside the US');
+  }
+
+  {
+    // Outside IEM's coverage the listing is not bought at all; panning into
+    // it says when US imagery will come, and the next update fetches it.
+    const h = hybrid({ lat: 51.5, lng: -0.1 }, 7);
+    await h.open();
+    assert.ok(!h.urls.some(u => /json\/radar\.py/.test(u)), 'a view with no IEM tile paid for the IEM listing');
+    h.moveTo({ lat: 38, lng: -97 }, 8);
+    assert.match(h.text('captionText'), /^composite generation/, 'IEM imagery was claimed before its listing was fetched');
+    assert.match(h.text('layerAbout'), /loads with the next radar update/);
+    const refresh = h.WX.radar.refreshFrame();
+    await until(() => h.tileLayers.length === 2, 'the refresh over the US did not build an IEM frame');
+    assert.ok(h.urls.some(u => /json\/radar\.py/.test(u)), 'the update over the US did not fetch the IEM listing');
+    h.settle(h.tileLayers[1]);
+    await refresh;
+    assert.match(h.text('captionText'), /^US composite valid/);
+    console.log('PASS the IEM listing is bought only when its coverage is in view');
   }
 
   /* ---- 6. costs ---- */
