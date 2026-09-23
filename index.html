@@ -65,9 +65,9 @@
         </div>
 
         <div class="row">
-          <label class="coordinate-field" for="latIn">Latitude<input type="text" id="latIn" placeholder="39.7392" title="Decimal degrees, −90 to 90" aria-describedby="coordinateHelp" inputmode="decimal"></label>
-          <label class="coordinate-field" for="lonIn">Longitude<input type="text" id="lonIn" placeholder="-104.9903" title="Decimal degrees, −180 to 180" aria-describedby="coordinateHelp" inputmode="decimal"></label>
-          </div><p class="sr-only" id="coordinateHelp">Decimal degrees. Latitude −90 to 90; longitude −180 to 180.</p><div class="row"><button class="btn xs grow" id="locSetBtn">Use this location</button><button class="btn xs" id="locationCancelBtn" hidden>Cancel</button>
+          <label class="coordinate-field" for="latIn">Latitude<input type="text" id="latIn" placeholder="39.7392" aria-describedby="coordinateHelp" inputmode="decimal"></label>
+          <label class="coordinate-field" for="lonIn">Longitude<input type="text" id="lonIn" placeholder="-104.9903" aria-describedby="coordinateHelp" inputmode="decimal"></label>
+          </div><p class="note" id="coordinateHelp">Decimal degrees <button type="button" class="info" data-tip="Decimal degrees. Latitude −90 to 90, longitude −180 to 180. Example: 39.7392, -104.9903." aria-label="Decimal degrees. Latitude −90 to 90, longitude −180 to 180. Example: 39.7392, -104.9903.">i</button></p><div class="row"><button class="btn xs grow" id="locSetBtn">Use this location</button><button class="btn xs" id="locationCancelBtn" hidden>Cancel</button>
         </div>
         <p class="note" id="locText" role="status" aria-live="polite" aria-atomic="true">No location set.</p>
         <button class="btn xs grow" id="nameLocBtn" hidden disabled>name unavailable (proxy required)</button>
@@ -78,7 +78,7 @@
           <span>SAVED</span>
           <button class="btn xs" id="saveLocBtn">Save this place</button>
         </div>
-        <p class="note" id="savedLimit" title="Stored in this browser only">0 of 8 saved</p>
+        <p class="note"><span id="savedLimit">0 of 8 saved</span> <button type="button" class="info" data-tip="Saved places and their nicknames are stored in this browser only." aria-label="Saved places and their nicknames are stored in this browser only.">i</button></p>
         <div class="saved" id="savedList"></div>
         <div id="savedUndo" hidden><span id="savedUndoText"></span> <button class="btn xs" id="savedUndoBtn">Undo removal</button></div>
       </div>
@@ -123,7 +123,7 @@
         <div class="saved-head">
           <span>Saved-place alerts</span>
         </div>
-        <button class="btn xs grow" id="watchBtn" aria-controls="watchList" title="One-off alert check of your saved places; keeps this location">Check saved places</button>
+        <button class="btn xs grow" id="watchBtn" aria-controls="watchList">Check saved places</button><button type="button" class="info" data-tip="A one-off alert check of every saved place. Your current location stays as it is." aria-label="A one-off alert check of every saved place. Your current location stays as it is.">i</button>
         <button class="btn xs grow" id="watchAddBtn" aria-controls="panelLocation">Add a saved place</button>
         <label class="check" id="watchFilterRow" hidden>
           <span>Show</span>
@@ -159,7 +159,7 @@
           <span class="sun-cell"><span class="sun-k">set</span><b id="sunSet">&mdash;</b></span>
           <span class="sun-state" id="sunState"></span>
         </div>
-        <p class="note" title="Nearest NWS station"><span id="condCost">&mdash;</span> per refresh</p><div id="condBody"><p class="hint">Not checked yet.</p></div>
+        <p class="note"><span id="condCost">&mdash;</span> per refresh <button type="button" class="info" data-tip="Reads the nearest NWS observation station." aria-label="Reads the nearest NWS observation station.">i</button></p><div id="condBody"><p class="hint">Not checked yet.</p></div>
         <div class="note" id="condStatus"></div>
         <p class="sr-only" id="condAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="row">
@@ -212,7 +212,7 @@
             <tr><td>check watchlist</td><td class="cost-v" id="costWatch">&mdash;</td></tr>
           </table>
           <p class="note">Worst-case figures. Tiles already loaded are free.</p>
-          <p class="note" title="Browsers can hide transfer size or cache hits. Caps use the cautious estimate; quotes above stay worst-case.">≈ marks estimated totals.</p>
+          <p class="note">≈ marks estimated totals. <button type="button" class="info" data-tip="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case." aria-label="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case.">i</button></p>
         </div>
 
         <div class="row">
@@ -234,7 +234,7 @@
         <p class="note" id="capNote" role="status">Auto-polling stops at the cap; manual still works.</p>
 
         <div class="row">
-          <label class="row-k" for="viewSpendLimit">ask above</label>
+          <label class="row-k ask-k" for="viewSpendLimit">ask above</label>
           <select id="viewSpendLimit" class="wx-select grow">
             <option value="128">128 KB</option>
             <option value="256">256 KB</option>
@@ -245,16 +245,16 @@
             <option value="0">never ask</option>
           </select>
         </div>
-        <p class="note" title="Panning or zooming spends on whatever imagery is showing. Above this figure the map keeps the current picture and quotes the new view first. Under a cap it never spends more than a tenth of what is left.">Map moves above this ask first.</p>
+        <p class="note">Map moves above this ask first. <button type="button" class="info" data-tip="Panning or zooming spends on whatever imagery is showing. Above this figure the map keeps the current picture and quotes the new view first. Under a cap it never spends more than a tenth of what is left." aria-label="Panning or zooming spends on whatever imagery is showing. Above this figure the map keeps the current picture and quotes the new view first. Under a cap it never spends more than a tenth of what is left.">i</button></p>
 
         <label class="check">
           <input type="checkbox" id="measureToggle">
           <span>Measure real tile sizes</span>
         </label>
         <p class="note" id="measureNote"></p>
-        <p class="note" title="OpenFreeMap vectors and IEM stay on built-in averages when browser timing hides their size. Each probe is a second request, charged to the totals as an estimate.">Samples up to three raster tiles, once.</p>
+        <p class="note">Samples up to three raster tiles, once. <button type="button" class="info" data-tip="OpenFreeMap vectors and IEM stay on built-in averages when browser timing hides their size. Each probe is a second request, charged to the totals as an estimate." aria-label="OpenFreeMap vectors and IEM stay on built-in averages when browser timing hides their size. Each probe is a second request, charged to the totals as an estimate.">i</button></p>
 
-        <button class="btn xs grow" id="dataClearBtn" title="Removes shared daily and monthly totals. Clearing an active cap resumes eligible automatic checks.">Clear daily and monthly history</button></details>
+        <button class="btn xs grow" id="dataClearBtn">Clear daily and monthly history</button><button type="button" class="info" data-tip="Removes the shared daily and monthly totals. Clearing an active cap resumes eligible automatic checks. Reset session only clears this window’s meter." aria-label="Removes the shared daily and monthly totals. Clearing an active cap resumes eligible automatic checks. Reset session only clears this window’s meter.">i</button></details>
       </div>
     </details>
 
@@ -396,6 +396,7 @@
                 <button id="prodSiteBtn" aria-pressed="false" title="Single radar station, sharper up close  2">Single-site</button>
                 <button id="prodVelBtn" aria-pressed="false" title="Storm-relative velocity: wind toward or away from the radar  3">Velocity</button>
               </div>
+              <p class="note" id="radarProductHelp">Composite: broad precipitation overview. Single-site: one radar station, sharper up close. Velocity: wind toward or away from the radar.</p>
               <div class="row" id="siteRow" hidden>
                 <label class="row-k" for="siteSelect">site</label>
                 <select id="siteSelect" class="wx-select grow"></select>
@@ -477,7 +478,7 @@
                 </div>
                 <button class="btn xs grow" id="goesRefreshBtn">Refresh satellite</button>
               </div>
-              <p class="note overlay-status" id="goesStatus">Off.</p><p class="sr-only" id="goesAnnouncements" role="status" aria-live="polite" aria-atomic="true"></p><details class="note" id="goesFailureDetails" hidden><summary>Details</summary><p id="goesFailureDetailText"></p></details>
+              <p class="note overlay-status" id="goesStatus">Off. Turn it on to add the latest cloud image beneath radar.</p><p class="sr-only" id="goesAnnouncements" role="status" aria-live="polite" aria-atomic="true"></p><details class="note" id="goesFailureDetails" hidden><summary>Details</summary><p id="goesFailureDetailText"></p></details>
             </section>
           </section>
 

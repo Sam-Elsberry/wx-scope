@@ -901,6 +901,48 @@
   // After every other 'location' listener has reset its module for the new place.
   const autoLoadSoon = () => setTimeout(autoLoad, 0);
 
+  /* ---------- info markers ----------
+     Short help lives behind a visible "i" marker rather than in the page or
+     in a native title (which waits a second, ignores the keyboard and gives no
+     hint that it exists). One floating box serves every marker; it is placed
+     in the viewport, not in the sidebar, so the sidebar's scroll box cannot
+     clip it. */
+  function initInfoTips() {
+    if (typeof document.createElement !== 'function' || !document.body) return;
+    const tip = document.createElement('div');
+    tip.className = 'info-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    let owner = null;
+    const hide = () => { tip.hidden = true; owner = null; };
+    const show = el => {
+      owner = el;
+      tip.textContent = el.dataset.tip;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const w = tip.offsetWidth, h = tip.offsetHeight, pad = 8;
+      let left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), window.innerWidth - w - pad);
+      let top = r.bottom + 6;
+      if (top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 6);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    };
+    const markerOf = target => target && target.closest ? target.closest('.info[data-tip]') : null;
+    document.addEventListener('mouseover', e => { const el = markerOf(e.target); if (el) show(el); });
+    document.addEventListener('mouseout', e => { if (markerOf(e.target) === owner && document.activeElement !== owner) hide(); });
+    document.addEventListener('focusin', e => { const el = markerOf(e.target); if (el) show(el); else if (owner) hide(); });
+    document.addEventListener('focusout', e => { if (markerOf(e.target) === owner) hide(); });
+    // A click toggles, so it also works without hover; Escape closes.
+    document.addEventListener('click', e => {
+      const el = markerOf(e.target);
+      if (el) { e.preventDefault(); if (owner === el && !tip.hidden) hide(); else show(el); }
+      else if (owner) hide();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && owner) hide(); }, true);
+    window.addEventListener('scroll', () => { if (owner) hide(); }, true);
+  }
+
   /* ---------- boot ---------- */
   function boot() {
     // Cap listeners must exist before core evaluates persisted usage. Modules
@@ -921,6 +963,10 @@
     // that actually survive the gesture.
     if (WX.viewspend && WX.viewspend.initUI) WX.viewspend.initUI();
     initLayersMenu();
+    // Registered before initCore(): it emits data:ready synchronously, and a
+    // listener added afterwards never heard it, so opening the app on a saved
+    // place left the weather unloaded even when unmetered.
+    WX.on('data:ready', autoLoadSoon);
     WX.initCore();
 
     $('sidebarBtn').onclick = toggleSidebar;
@@ -941,8 +987,8 @@
     };
     WX.on('metered', () => { renderMetered(); autoLoadSoon(); });
     WX.on('location', autoLoadSoon);
-    WX.on('data:ready', autoLoadSoon);
     renderMetered();
+    initInfoTips();
     if ($('changeLocationBtn')) $('changeLocationBtn').onclick = openLocation;
     if ($('locationCancelBtn')) $('locationCancelBtn').onclick = closeLocation;
     if ($('watchAddBtn')) $('watchAddBtn').onclick = openLocation;

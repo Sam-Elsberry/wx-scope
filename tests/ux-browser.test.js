@@ -163,6 +163,43 @@ async function run() {
       } finally { await h.context.close(); }
     });
 
+    await step('M02 unmetered boot on a saved place loads weather without a click', async () => {
+      // initCore() emits data:ready synchronously; a listener registered after
+      // it never fired, so a reload on a saved place stayed unchecked.
+      const h = await fixture(browser, { storage: { metered: false, location } });
+      try {
+        await h.page.waitForFunction(() => WX.alerts.everChecked, null, { timeout: 10000 });
+        assert.match(h.state.requests.map(r => r.url).join(' '), /api\.weather\.gov\/alerts/);
+      } finally { await h.context.close(); }
+    });
+
+    await step('M03 info markers show their help and the cost table fits the sidebar', async () => {
+      const h = await fixture(browser, { storage: { location }, viewport: { width: 1440, height: 900 } });
+      try {
+        const markers = await h.page.locator('.info[data-tip]').count();
+        assert(markers >= 6, 'expected visible info markers, found ' + markers);
+        await h.page.locator('#dataDetails > summary').click();
+        const marker = h.page.locator('#dataDetails .info[data-tip]').first();
+        await marker.scrollIntoViewIfNeeded();
+        await marker.hover();
+        const tip = h.page.locator('.info-tip');
+        await tip.waitFor({ state: 'visible' });
+        assert.strictEqual(await tip.textContent(), await marker.getAttribute('data-tip'));
+        const box = await tip.boundingBox();
+        assert(box.x >= 0 && box.x + box.width <= 1440 && box.y >= 0 && box.y + box.height <= 900, 'tooltip left the viewport');
+        await h.page.keyboard.press('Escape');
+        await tip.waitFor({ state: 'hidden' });
+        await marker.focus();
+        await tip.waitFor({ state: 'visible' });
+        const overflow = await h.page.evaluate(() => {
+          const table = document.querySelector('.cost-table');
+          const costs = table.closest('.costs').getBoundingClientRect();
+          return [...table.querySelectorAll('td')].filter(td => td.getBoundingClientRect().right > costs.right + 1 || td.scrollWidth > td.clientWidth + 1).map(td => td.textContent);
+        });
+        assert.deepStrictEqual(overflow, [], 'cost table cells overflow the panel');
+      } finally { await h.context.close(); }
+    });
+
     await step('Q04 summary refusal keeps selectable preview and returns focus', async () => {
       const h = await fixture(browser, { storage: { location } });
       try {
