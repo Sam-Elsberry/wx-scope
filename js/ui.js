@@ -115,7 +115,7 @@
     summaryGeneration++;
     $('summaryCopyBtn').disabled = false;
     $('summaryText').value = situationSummary();
-    $('summaryStatus').textContent = 'Select or copy this text. No download is needed.';
+    $('summaryStatus').textContent = 'No download needed.';
     if (!dialog.open) dialog.showModal();
     if ($('summaryText').focus) $('summaryText').focus();
   }
@@ -135,7 +135,7 @@
       if (generation === summaryGeneration) $('summaryStatus').textContent = 'Summary copied.';
     } catch (_) {
       if (generation !== summaryGeneration) return;
-      $('summaryStatus').textContent = 'Clipboard access was refused. Select the text and press Ctrl+C, or use Save text.';
+      $('summaryStatus').textContent = 'Clipboard refused. Press Ctrl+C or use Save text.';
       $('summaryText').focus();
       $('summaryText').select();
     } finally { if (generation === summaryGeneration) control.disabled = false; }
@@ -348,7 +348,7 @@
   }
 
   /* ---------- data cap ---------- */
-  const CAP_NOTE_IDLE = 'Auto-polling stops if the cap is reached. Manual actions still work.';
+  const CAP_NOTE_IDLE = 'Auto-polling stops at the cap; manual still works.';
   let pausedByCap = null;
 
   function onCapReached(info) {

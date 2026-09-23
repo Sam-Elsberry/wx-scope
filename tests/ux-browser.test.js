@@ -125,7 +125,7 @@ async function run() {
         // index. It is enabled, but boot must not have fetched the index.
         assert(await h.page.locator('#searchIn').isEnabled());
         assert.match(await text(h.page, '#searchBtn'), /city\/ZIP index/);
-        assert.match(await text(h.page, '#geocodeNote'), /City and ZIP search work offline/i);
+        assert.match(await text(h.page, '#geocodeNote'), /City\/ZIP search works offline/i);
         assert(await h.page.locator('#locBtn').isVisible());
         assert.strictEqual(h.state.requests.length, 0, 'boot spent provider data');
         await locationViaUI(h.page, '35north', -97.52);

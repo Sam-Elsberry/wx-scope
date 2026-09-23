@@ -1077,7 +1077,6 @@ button:disabled{cursor:default;}
 .coordinate-field{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0;color:var(--text-2);font-size:12px;}
 .coordinate-field input{width:100%;min-width:0;}
 input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
-#coordinateHelp{margin:6px 0 10px;}
 .saved-head{margin-top:14px;text-transform:none;letter-spacing:0;}
 .saved-item{gap:6px;}
 .saved-go{min-width:0;overflow-wrap:anywhere;}

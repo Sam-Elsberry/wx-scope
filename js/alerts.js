@@ -152,7 +152,7 @@
       ? 'Checking alerts… Previous warnings remain visible with their original dates.' : 'Checking alerts…';
     const slowTimer = setTimeout(() => {
       if (requestIsCurrent(requestLocationSeq, lat, lon) && $('alertsCheckBtn').disabled && $('alertRequestStatus'))
-        $('alertRequestStatus').textContent = 'Still waiting for NWS alerts… The request will time out if the source does not answer.';
+        $('alertRequestStatus').textContent = 'Still waiting for NWS alerts…';
     }, 6000);
     try {
       const res = await WX.trackedFetch(
@@ -623,7 +623,7 @@
     if (!currentMeta || currentMeta.kind === 'unchecked') {
       return WX.hasLocation()
         ? 'NWS alerts have not been checked for this location.'
-        : 'NWS alerts have not been checked because no location is set.';
+        : 'NWS alerts not checked: no location set.';
     }
     if (currentMeta.kind === 'checked') return null;
     const why = currentMeta.reason ? ' (' + currentMeta.reason + ')' : '';
@@ -670,7 +670,7 @@
       return {
         list: WX.hasLocation()
           ? 'NWS alerts have not been checked for this location.'
-          : 'NWS alerts have not been checked because no location is set.',
+          : 'NWS alerts not checked: no location set.',
         urgent: ''
       };
     }
@@ -836,7 +836,7 @@
       return;
     }
     if (!poller.running) {
-      el.textContent = 'Enable automatic checking to choose a frequency and faster severe-weather checks.';
+      el.textContent = 'Turn on auto-check to choose a frequency.';
       el.className = 'note';
       return;
     }
