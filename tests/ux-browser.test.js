@@ -279,8 +279,34 @@ async function run() {
         await h.page.locator('#watchDetailCloseBtn').click();
         h.state.alertFailure = true;
         await h.page.evaluate(() => WX.alerts.load());
-        assert.match(await text(h.page, '#alertRequestStatus'), /failed|could not|couldn.t/i);
+        // A retained result: the stale line says the check failed, once, and
+        // keeps its unconfirmed warning and age.
+        const staleBody = await h.page.locator('#panelAlerts .panel-body').evaluate(el => Array.from(el.children).filter(c => !c.classList.contains('sr-only')).map(c => c.innerText).join('\n'));
+        assert.strictEqual((staleBody.match(/could not check/gi) || []).length, 1, staleBody);
+        assert.match(await text(h.page, '#alertsMeta .stale-note'), /could not check NWS alerts — showing (cached alerts from|unconfirmed alerts last confirmed) \S+ ago/);
+        assert.match(await text(h.page, '#alertRequestStatus'), /Details/);
         assert.match(await text(h.page, '#alertsList'), /Severe Thunderstorm/);
+        assert.deepStrictEqual(h.state.errors, []);
+      } finally { await h.context.close(); }
+    });
+
+    await step('Q11 alert failure with no prior result is said once', async () => {
+      const h = await fixture(browser, { storage: { location } });
+      try {
+        h.state.alertFailure = true;
+        await h.page.evaluate(() => WX.alerts.load());
+        const body = await h.page.locator('#panelAlerts .panel-body').evaluate(el => Array.from(el.children).filter(c => !c.classList.contains('sr-only')).map(c => c.innerText).join('\n'));
+        assert.strictEqual((body.match(/could not check/gi) || []).length, 1, body);
+        assert.doesNotMatch(body, /No active NWS alerts/);
+        const said = await text(h.page, '#alertsAnnounce');
+        assert.match(said, /^Could not check NWS alerts\. No confirmed alert list/);
+        assert.doesNotMatch(said, /No active NWS alerts/);
+        assert.match(await text(h.page, '#alertsList .stale-note'), /Could not check NWS alerts · no confirmed alert list/);
+        assert.match(await text(h.page, '#alertsMeta'), /^Last attempt \S+ ago\.$/);
+        assert.match(await text(h.page, '#alertsCheckBtn'), /^Check alerts/);
+        assert.strictEqual(await h.page.locator('#alertsCheckBtn').isDisabled(), false);
+        await h.page.locator('#alertRequestStatus details > summary').click();
+        assert.match(await text(h.page, '#alertRequestStatus details'), /HTTP 503/);
         assert.deepStrictEqual(h.state.errors, []);
       } finally { await h.context.close(); }
     });

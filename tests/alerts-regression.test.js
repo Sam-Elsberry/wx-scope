@@ -260,8 +260,16 @@ function harness(options = {}) {
     failing.init();
     await failing.WX.alerts.load();
     const failed = failing.elements.get('alertRequestStatus');
-    assert.match(failed.innerHTML, /Could not check NWS alerts/);
-    assert.match(failed.innerHTML, /retry · ~2600 B/, 'retry text did not quote the alert check price');
+    assert.match(failed.innerHTML, /<details><summary>Details<\/summary>HTTP 503<\/details>/);
+    // The failure is said once: the list headline. It must never read as
+    // "no alerts", and the retry control itself quotes the real price.
+    const failedPanel = ['alertsList', 'alertsMeta', 'alertRequestStatus']
+      .map(id => failing.elements.get(id).innerHTML).join(' ');
+    assert.strictEqual((failedPanel.match(/could not check/gi) || []).length, 1, 'failure stated more than once');
+    assert.match(failing.elements.get('alertsList').innerHTML, /Could not check NWS alerts · no confirmed alert list/);
+    assert.doesNotMatch(failedPanel, /No active NWS alerts/);
+    assert.match(failing.elements.get('alertsMeta').innerHTML, /Last attempt 0s ago/);
+    assert.match(failing.elements.get('alertsCheckBtn').textContent, /Check alerts · ~2600 B/, 'retry did not quote the alert check price');
     failing.WX.state.lat = 41;
     failing.emit('location');
     assert.strictEqual(failed.textContent, '', 'old-place failure text survived a location change');

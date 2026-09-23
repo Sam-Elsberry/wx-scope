@@ -186,9 +186,12 @@
     } catch (e) {
       if (requestIsCurrent(requestLocationSeq, lat, lon)) {
         showFailure(e);
-        if ($('alertRequestStatus')) $('alertRequestStatus').innerHTML = 'Could not check NWS alerts. ' +
-          (features.length ? 'Retaining the previous dated result. ' : 'No checked result is available. ') +
-          'Use Check alerts to retry · ' + alertCost() + '.<details><summary>Details</summary>' + WX.escapeHtml(e.message) + '</details>';
+        // The failure itself is stated once: by the list headline when there
+        // is nothing to show, or by the stale meta line over a retained
+        // result. The Check alerts button (with its price) is the retry, so
+        // this line only carries the technical detail.
+        if ($('alertRequestStatus')) $('alertRequestStatus').innerHTML =
+          '<details><summary>Details</summary>' + WX.escapeHtml(e.message) + '</details>';
       }
       return false;
     } finally {
@@ -215,6 +218,14 @@
     }
     if (err.name === 'AbortError') return 'the request timed out';
     return 'could not check NWS alerts';
+  }
+
+  // The one line that says a check failed when nothing defensible is left to
+  // show. It must never read like "no alerts": the list is unknown, not empty.
+  function failureHeadline(err, reason) {
+    if (err && err.message === 'HTTP 400') return reason.charAt(0).toUpperCase() + reason.slice(1) + '.';
+    return (err && err.name === 'AbortError' ? 'NWS alerts check timed out' : 'Could not check NWS alerts') +
+      ' · no confirmed alert list';
   }
 
   // A failed check should not wipe what we last knew — on a bad connection the
@@ -252,7 +263,7 @@
       features = [];
       newIds = new Set();
       expiredFeatures = new Set();
-      $('alertsList').innerHTML = '<p class="hint">' + WX.escapeHtml(reason) + '</p>';
+      $('alertsList').innerHTML = '<p class="hint stale-note">' + WX.escapeHtml(failureHeadline(err, reason)) + '</p>';
       renderCount();
       renderUrgent();
       renderAnnouncements();
@@ -678,6 +689,14 @@
       };
     }
     const live = activeFeatures();
+    // Nothing defensible is shown: say the check failed, never "no alerts".
+    if (currentMeta.kind === 'failed' && !live.length) {
+      const why = currentMeta.reason || 'could not check NWS alerts';
+      return {
+        list: why.charAt(0).toUpperCase() + why.slice(1) + '. No confirmed alert list; Check alerts retries.',
+        urgent: ''
+      };
+    }
     const unconfirmed = currentMeta && currentMeta.kind !== 'checked'
       ? (currentMeta.kind === 'cached'
         ? ' Unconfirmed; these are cached alerts.'
@@ -730,8 +749,8 @@
         ' — showing unconfirmed alerts last confirmed ' + dataAgeText + ' ago' +
         ' (attempt ' + attemptAge + ' ago)</span>' + clockNote;
     } else {
-      el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
-        ' — no confirmed alerts, last attempt ' + attemptAge + ' ago</span>';
+      // The list headline already says what failed; this line only ages it.
+      el.innerHTML = '<span class="stale-note">Last attempt ' + attemptAge + ' ago.</span>';
     }
   }
 
