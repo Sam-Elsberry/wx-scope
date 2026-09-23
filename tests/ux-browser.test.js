@@ -44,7 +44,9 @@ async function fixture(browser, options = {}) {
   const context = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 720 },
     deviceScaleFactor: options.scale || 1, serviceWorkers: 'block', geolocation: { latitude: 35.47, longitude: -97.52 },
     permissions: ['geolocation'], reducedMotion: 'reduce' });
-  const storage = Object.assign({ basemap: false, townLabels: false }, options.storage || {});
+  // These scenarios test the ask-first contract, which is Metered mode. The app
+  // defaults to Unmetered; M01 covers that default by passing metered: false.
+  const storage = Object.assign({ basemap: false, townLabels: false, metered: true }, options.storage || {});
   await context.addInitScript(values => {
     for (const [key, value] of Object.entries(values)) localStorage.setItem('wxscope.' + key, JSON.stringify(value));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('Fixture clipboard refusal'); } } });
@@ -140,6 +142,24 @@ async function run() {
         assert(await h.page.locator('#startRadarBtn').isVisible());
         assert.deepStrictEqual(h.state.errors, []);
         await shot(h.page, 'onboarding-1280x720');
+      } finally { await h.context.close(); }
+    });
+
+    await step('M01 unmetered default loads weather on location and drops price tags', async () => {
+      const h = await fixture(browser, { storage: { metered: false } });
+      try {
+        assert.strictEqual(await text(h.page, '#meteredBtn'), 'Unmetered');
+        assert.strictEqual(h.state.requests.length, 0, 'boot spent provider data with no location');
+        await locationViaUI(h.page, 35.47, -97.52);
+        await h.page.waitForFunction(() => WX.alerts.everChecked);
+        const urls = () => h.state.requests.map(r => r.url).join(' ');
+        await h.page.waitForFunction(() => WX.radar.open || WX.radar.loading);
+        assert.match(urls(), /api\.weather\.gov\/alerts/, 'alerts were not checked automatically');
+        assert.match(urls(), /api\.weather\.gov\/points/, 'conditions were not read automatically');
+        assert.doesNotMatch(await text(h.page, '#alertsCheckBtn'), /KB/, 'unmetered button still shows a price');
+        await h.page.locator('#meteredBtn').click();
+        assert.strictEqual(await text(h.page, '#meteredBtn'), 'Metered');
+        assert.match(await text(h.page, '#alertsCheckBtn'), /KB/, 'metered button lost its price');
       } finally { await h.context.close(); }
     });
 

@@ -409,11 +409,11 @@ nothing can detect a forgotten bump itself.
 
 ### 5.10 A gesture spends money too
 
-> **Unmetered mode.** When the owner switches the header to **Unmetered**
+> **Unmetered mode (the default).** While the header reads **Unmetered**
 > (`WX.metered.on === false`), `viewspend.js` `allowanceBytes()` and
 > `mapview.js` `basemapAllowance()` drop their fixed thresholds, so gestures
 > never ask. A set cap still applies through the same cap-share rule, and
-> `capHit` still refuses. Everything below describes the default, metered mode.
+> `capHit` still refuses. Everything below describes Metered mode.
 
 Every button in this app quotes a price before it spends. Pan and zoom did not,
 because they are gestures rather than buttons — and they moved the single most

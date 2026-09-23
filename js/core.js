@@ -2094,15 +2094,15 @@ window.WX = window.WX || {};
   };
 
   /* ---------- metered connection ----------
-     One switch for the owner's "I don't care right now" case. Metered (default)
-     is the app as documented in §2: pan/zoom gates ask before a wide view,
-     buttons quote their price, and nothing loads until it is asked for.
-     Unmetered means the user has said, once, that they are not counting bytes:
-     the view gates stop asking, prices drop off the buttons, and setting a
-     location loads alerts, conditions and radar straight away (ui.js). The
-     meter still counts everything, and an explicit cap still wins — a cap is
-     the user asking to be stopped, which outranks "don't ask me". */
-  let metered = WX.store.bool('metered', true);
+     One switch for whether the owner is counting bytes right now. Unmetered
+     is the default (owner's call): the view gates stop asking, prices drop off
+     the buttons, and setting a location loads alerts, conditions and radar
+     straight away (ui.js). Metered is the app as documented in §2: pan/zoom
+     gates ask before a wide view, buttons quote their price, and nothing loads
+     until it is asked for. The meter counts everything either way, and an
+     explicit cap still wins — a cap is the user asking to be stopped, which
+     outranks "don't ask me". */
+  let metered = WX.store.bool('metered', false);
   WX.metered = {
     get on() { return metered; },
     set(on) {
