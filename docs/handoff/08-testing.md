@@ -51,7 +51,7 @@ The focused harnesses are the ones to extend rather than duplicate:
 | `tests/css-contrast.test.js` | Measures the `css/wx.css` colour tokens against the backgrounds they are actually used on and fails under 4.5:1, and refuses `opacity` on any `.expired` rule — whole-element dimming is what pushed expired alerts to 2.23:1 (K02). |
 | `tests/ui-service-worker.test.js` | Offline-control cap reconciliation, durable reservation/rejoin behavior and controllerchange ownership. |
 | `tests/sw-install.test.js` | Atomic scoped/build publication, generation-safe cleanup, ready-before-reserve, fallback and protocol behavior. |
-| `tests/server-hardening.test.py` | CSP split, malformed requests, import safety, occupied-port launch and content ETags including `/` → `index.html`. |
+| `tests/server-hardening.test.py` | CSP split, malformed requests (a clean 400 on every supported Python — a versionless request line is answered HTTP/0.9-style, body only — and the server still serves afterwards), import safety, occupied-port launch and content ETags including `/` → `index.html`. |
 | `tests/shell-budget.test.js` | The shell on disk against `OFFLINE_SHELL_BYTES` with its declared margin; reports the measured total and headroom. |
 | `tests/shell-accounting.test.js` | The real `core.js` in several tabs over one localStorage: provisional holds, partial/retry billing, reload, reset, cap release, and receipt/record compaction (H01, J05). |
 | `tests/ui-boot.test.js` | The real `ui.js` boot order, cap-intent snapshots, F5 ownership with a dialog open, and keyboard auto-repeat policy. |

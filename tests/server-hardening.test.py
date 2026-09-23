@@ -118,11 +118,40 @@ def main():
         # BaseHTTPRequestHandler logs this through log_error before assigning
         # `path`. The connection must receive its 400 instead of dying with an
         # AttributeError in our logger.
-        with socket.create_connection((host, port), timeout=3) as raw:
-            raw.sendall(b"MALFORMED\r\n\r\n")
-            reply = raw.recv(4096)
-        assert b" 400 " in reply.split(b"\r\n", 1)[0]
-        print("PASS malformed request receives HTTP 400 without logger failure")
+        def raw_exchange(request_bytes):
+            # Read to EOF: send_error closes the connection, so a hang or a
+            # half-written reply fails on the socket timeout instead.
+            with socket.create_connection((host, port), timeout=3) as raw:
+                raw.sendall(request_bytes)
+                reply = b""
+                while True:
+                    chunk = raw.recv(4096)
+                    if not chunk:
+                        return reply
+                    reply += chunk
+
+        # A request line naming an HTTP version gets a real status line.
+        reply = raw_exchange(b"GET / extra HTTP/1.1\r\n\r\n")
+        status_line = reply.split(b"\r\n", 1)[0]
+        assert status_line.startswith(b"HTTP/1.") and b" 400 " in status_line, reply[:200]
+        # A line with no version is answered as HTTP/0.9 on every Python the
+        # server supports: http.server writes the error body with no status
+        # line or headers. That body is still the 400 refusal. (3.11 matched
+        # the old status-line check only because its body happens to contain
+        # "explanation: 400 - "; 3.10's says "HTTPStatus.BAD_REQUEST".)
+        reply = raw_exchange(b"MALFORMED\r\n\r\n")
+        if reply.startswith(b"HTTP/"):
+            assert b" 400 " in reply.split(b"\r\n", 1)[0], reply[:200]
+        else:
+            assert b"Error code: 400" in reply, reply[:200]
+        # The server must still answer the next, well-formed request.
+        conn = http.client.HTTPConnection(host, port, timeout=3)
+        conn.request("GET", "/index.html")
+        after = conn.getresponse()
+        after.read()
+        conn.close()
+        assert after.status == 200
+        print("PASS malformed requests receive HTTP 400 without logger failure or server damage")
 
         # D24: main() constructs/binds the server before calling webbrowser.
         # This server already owns the port, so launch must fail without opening.
