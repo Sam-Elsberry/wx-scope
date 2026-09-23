@@ -67,6 +67,18 @@ a site product" is no longer the same question as "still the same product".
   includes the surfaces outside the map: when a poll removes imagery, the
   Layers tag, the Refresh/Retry label and the DATA rows have to be repainted
   too, since nothing else in the poll cycle touches them (K03).
+- **With two sources on screen, "agree" means per source (#20).** The
+  composite draws IEM inside its US coverage and RainViewer outside, and a
+  frame can hold IEM at 16:10 beside RainViewer's newest, 16:00. Every
+  describing surface — caption, status strip, timeline time, readout word,
+  age, clock, colour key, storm-motion click times — reads
+  `compositeOnScreen()`, which applies the same per-tile rule
+  (`tileSources()`) the tiles were drawn by. So a straddling view names both
+  sources with their own times and shows both keys; a view wholly outside the
+  US prints RainViewer's time even on a frame IEM ran ahead with; the age is
+  the oldest part's. Never print one source's time under the other's imagery,
+  and re-describe on `map:viewsettled`, because a pan can change which sources
+  are on screen without any fetch.
 
 **Product switching is transactional** (`discardProduct` in `radar.js`). The
 outgoing product's imagery comes off the map *before* the interface adopts the
@@ -95,7 +107,12 @@ model that filtered view. Each module therefore records explicit provenance:
   unverified clock.
 - `radar.js` — source skew belongs to the metadata response being judged and is
   installed only if that product/generation wins. Composite history may show a
-  labelled unverified age. Single-site products have a hard one-hour cutoff and
+  labelled unverified age. Since #20 the composite has a readable clock where
+  IEM draws it: IEM's scan listing states `generated_at` in its body, so a view
+  drawn wholly from IEM is verified, and any view with RainViewer tiles on
+  screen is not (`applyCompositeClock()`). IEM names a composite about a minute
+  before its valid time, so a listed scan is admitted only once `generated_at`
+  has reached it (its tiles are 503s until then). Single-site products have a hard one-hour cutoff and
   are conservatively refused when no readable source clock exists. Direct IEM
   responses always took this path (IEM does not expose `Date`), so the
   metadata now comes through `serve.py`, which forwards IEM's `Date` as
@@ -185,6 +202,17 @@ clears `frameEpoch` before anything can describe a layer that is gone, and buys
 the committed frame back at the new size. That reload is what the control quotes
 before it is touched.
 
+**A frame layer is cached by content, not by time (#20).** `frameLayers` is
+keyed by `frameKey(frame)`, which for the composite is `time|RainViewer
+generation|regional sources present`. The frame at 16:10 first shows
+RainViewer's 16:00 outside the US and changes content when RainViewer
+publishes 16:10; keyed by time alone, the cached layer would keep drawing the
+old picture under the new description. A new key makes it a new frame, which
+§5.6's rolling-window path already handles: the displayed layer stays until
+the replacement has loaded. `shownKey`/`shownFrame` are the committed
+identity; `frameEpoch` stays the committed *time*. Satellite frames have no
+`key`, so theirs is the time, as before.
+
 Do not use `map:viewchange` to render a destination-view price: it fires before
 Leaflet updates its zoom. `map:viewsettled` exists for repricing radar, GOES and
 the basemap after `moveend`/`zoomend`.
@@ -212,6 +240,17 @@ with the setting: `radar.js` picks the ceiling *and* the measurement bucket from
 average by `source@variant` rather than by host. Quoting one size at the other's
 weight is the same failure in either direction — it either understates a stormy
 view or makes the saver look like it saves nothing.
+
+Since #20 the composite is priced **per source, per tile** (`framePrice()`):
+each tile of the view (`viewTiles()`, the same count as `tilesForLayer()`)
+costs RainViewer's ceiling, IEM's, or both at the seam, and the saver changes
+only RainViewer's share. IEM's ceiling is per displayed tile, which is four
+requests (`IEM_COMPOSITE_TILE_BYTES`, 160 KB, above the 147.3 KB measured
+worst), and a learned `iem@comp` average is per request, so `regionalCeiling()`
+multiplies it by four before the same `max()` rule. Before any metadata exists
+a quote prices every regional source as present, which is the ceiling case:
+in every tile class IEM costs at least as much as RainViewer alone.
+`REFL_TILE_BYTES` rose from 90 to 96 KB when a 93,568-byte tile was measured.
 
 The 256px ceiling is `REFL_TILE_BYTES / 2.5`, not a separately guessed number.
 A ceiling has to stand on a worst case, and a quiet national radar picture
@@ -483,7 +522,9 @@ taken**: it changes a stored preference and gives up sharpness, which is the
 user's call, and an "offer" that is not actually cheaper is not shown. The
 layer applies its own option before `loadCheaper()` hands the view back, so
 what gets bought is what was quoted — radar rebuilds its frame at 256px and the
-held 512px layer is gone before the release reaches it.
+held 512px layer is gone before the release reaches it. The saver shrinks only
+RainViewer's tiles (#20), so a view drawn wholly from IEM's US composite gets
+no such offer: it would cost exactly the same.
 
 The cost is a cliff, not a slope, and the adapter has a non-obvious camera
 contract: `js/mapgl.js` renders MapLibre's 512px world at **displayed zoom -

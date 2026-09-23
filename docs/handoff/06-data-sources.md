@@ -122,7 +122,10 @@ Every one of these cost real debugging time. None is obvious from the docs.
   repeats the constituent-time uncertainty. Do not regress to “scan time.”
 - The app requests **512px** tiles with the layer's declared `tileSize` still
   at 256 (a retina trick for sharper upscaling). Measured: 84–92 KB over active weather,
-  1.1 KB over clear sky, against ~27 KB for the 256px equivalent.
+  1.1 KB over clear sky, against ~27 KB for the 256px equivalent. On
+  2026-09-23 (#20) one active-weather tile measured **93,568 B**, above the
+  old 90 KB ceiling, so `REFL_TILE_BYTES` is now 96 KB. Across 77 tiles that
+  day (z4–z7, the heaviest weather in CONUS) 512px tiles averaged 28.5–29.2 KB.
 - **256px is available as an opt-in data saver** (#17), off by default. The size
   is a path segment, so the only thing that changes is the URL template — but it
   changes the weight of every tile, and therefore the ceiling (`radar.js`), the
@@ -135,12 +138,116 @@ Every one of these cost real debugging time. None is obvious from the docs.
   from that ratio rather than guessed; see §5.7.
 - This is RainViewer-specific. IEM serves single-site tiles at one size and GIBS
   publishes one size per layer, so the saver is scoped to the composite and says
-  so in its own note when another product is selected. If the composite source
-  changes (#20), re-evaluate all of it.
+  so in its own note when another product is selected. Since #20 it is scoped
+  to RainViewer's *tiles* within the composite too: IEM's US tiles come at one
+  size, the note says so, and the view-spend gate does not offer "smaller
+  tiles" for a view drawn wholly from IEM, where it would save nothing.
 - Sends `Content-Length` and `cache-control: max-age=172800` on tiles, so its
   real per-tile size is readable. OpenFreeMap vector resources and **IEM do not
   expose a dependable encoded size** to ordinary browser JavaScript; those
   remain honest estimates unless worker/resource timing supplies a real size.
+
+**Iowa Environmental Mesonet US composite (`USCOMP` N0Q, #20)**
+
+Over the contiguous US the composite is IEM's mosaic of the NWS NEXRAD network;
+everywhere else it is still RainViewer. Verified against the live service on
+2026-09-23 (WX-Scope cloud session) before any code was written:
+
+- **Only the timestamped tile layer is trustworthy.** The time-offset layers
+  (`cache/tile.py/1.0.0/nexrad-n0q-900913-m05m/…` through `-m55m`) are the
+  single-site `_1` trap again. Byte-compared over an active-weather tile at
+  about 16:05Z: `-m20m` and `-m25m` were **byte-identical** (21 KB of storms),
+  and by decoded pixels the un-suffixed "current" layer matched the 16:00
+  frame while `n0q_0.json` already said 16:05, `-m05m` matched 15:55, and so
+  on — a lag plus a duplicate. The layer used instead is
+  `ridge::USCOMP-N0Q-YYYYMMDDHHMI`: every five-minute time was distinct
+  imagery, a time between marks resolves to the mark before it (15:43 gave the
+  15:40 pixels), and a time not yet produced (or an unknown id such as
+  `XXCOMP`) answers **503**, not a transparent tile. The two layers render the
+  same data with slightly different resampling (about 11% of pixels differ, all
+  by one palette step, masks agree within 1%).
+- **The clock is in a body, so a browser can read it.** The scan listing
+  `json/radar.py?operation=list&radar=USCOMP&product=N0Q&start=…&end=…` is
+  CORS-open (`Access-Control-Allow-Origin: *`) and returns every five-minute
+  scan plus `generated_at`, IEM's own clock (834 B for a 2h10m window,
+  chunked, no `Content-Length`). `radar.js` dates IEM frames by the listing's
+  scan times and computes the source skew from `generated_at`, so the US part
+  of the composite has a verified age, which RainViewer's never had (§5.2a).
+  The server memoizes the listing for about a minute (`generated_at` advanced
+  in ~65 s steps), so an age can read up to a minute young.
+- **Freshness.** New composites every five minutes. IEM *names* a composite
+  about a minute before its nominal time: over four cycles the listing and
+  `n0q_0.json` announced the next time 50–75 s early, while its tiles still
+  answered 503 for another 20–40 s. So a scan is admitted only once
+  `generated_at` has reached its valid time; in 45 polls that rule never met a
+  503. RainViewer published each ten-minute frame about 20–40 s after its
+  time. The timeline stays on RainViewer's ten-minute marks (same loop price),
+  plus at most two newer marks IEM already has.
+- **The valid time is a nominal label.** It can be slightly ahead of the newest
+  scan inside the composite; the caption's about-text says so. `n0q_N.json`
+  (`N` = 0–11 at the time of testing, one frame fewer the day before) carries
+  `meta.valid` too, but only for the last hour and one file per frame; the
+  listing covers RainViewer's whole two-hour window in one request.
+- **Coverage has to be modelled.** The mosaic spans about 126W–65W, 23N–50N,
+  but its PNG writes index 0 for "no echo" and "no radar here" alike, and
+  inside that rectangle RainViewer also has Canadian and Mexican radars.
+  Drawing IEM over the whole rectangle would blank real rain in southern
+  Canada. `IEM_COVERAGE` is eight boxes, built by `scripts/iem-coverage.py`,
+  in which every point is within 230 km of a contiguous-US WSR-88D or inside
+  the contiguous US (`scripts/conus-outline.json`, about ±25 km). They cover
+  98.2% of the contiguous US; northern Maine, the Big Bend and a strip along
+  the 49th parallel stay RainViewer's, which has the same NEXRAD data there
+  plus the neighbours'. `tests/radar-regional.test.js` re-checks every box
+  point by point (0.05°).
+- **The seam.** Each tile is classified exactly (Web Mercator maps a lat/lon
+  box to a rectangle): wholly inside the union of boxes → IEM alone; outside →
+  RainViewer's URL, untouched; straddling → RainViewer underneath and IEM
+  clipped to the boxes on top, composed in `js/mapgl.js`. The seam is the box
+  edge at every zoom, each side keeps its own colour key (both keys show), and
+  the caption and status strip name each source with its own time.
+- **Alaska, Hawaii and Puerto Rico stay RainViewer's.** `AKCOMP`, `HICOMP`,
+  `PRCOMP` (and `GUCOMP`) publish `n0q_0.json` and their areas render in the
+  timestamped tile layer (the `USCOMP` and `AKCOMP` ids return byte-identical
+  tiles there, so IEM draws all its composites into one layer), but the
+  listing returns **no scans** for them, so no past frame has a readable valid
+  time (item 2 fails). `PRCOMP` also reported a radar quorum of 1/4.
+- **Resolution and the 512px match.** IEM tiles are 256px only (`@2x` is
+  ignored) and render through z12; the mosaic grid is 0.005°, about z8. To
+  match RainViewer's 512px sharpness at the composite's native z7, one
+  displayed IEM tile is its **four children one zoom deeper**, stitched into a
+  512px canvas (`parts()` in `REGIONAL_SOURCES`).
+- **Bytes, measured.** 77 tiles over the heaviest CONUS weather (z4–z7, 16:00Z
+  and 16:20Z, same frame as RainViewer): a displayed IEM tile (four children)
+  averaged 29.8–33.7 KB, **max 147.3 KB**; RainViewer 512px averaged
+  28.5–29.2 KB, max 91.4 KB. At equal sharpness IEM ran 0.4–1.6× RainViewer
+  per tile. The 212 child requests averaged **7.4 KB** (max 46.7 KB). Tiles are
+  chunked with **no `Content-Length`**, so the meter charges a sampled average
+  (`iem@comp` in `core.js`, 8 KB per request) and the pre-flight ceiling is
+  `IEM_COMPOSITE_TILE_BYTES` = 160 KB per displayed tile. Tiles send
+  `Cache-Control: public, max-age=300`.
+- **Accuracy, measured 2026-09-23**, repeating the RainViewer comparison below:
+  six active-weather tiles (1.5 M pixels, 16:00Z), decoded to dBZ through the
+  palette embedded in `USCOMP/n0q_*.png` (every pixel decoded, no misses) and
+  compared with the archived native mosaic for the same time, pooled per tile
+  pixel. IEM stitched 512: IoU ≥20 dBZ **0.85**, ≥35 0.69, ≥50 0.34; median
+  +0.2 dBZ against the pooled mean, −2.0 against the max; **93%** within
+  5 dBZ; no position offset. RainViewer 512 (unsmoothed) over the same pixels:
+  IoU 0.75 / 0.60 / 0.27, median +0.8, 80% within 5 dBZ. IEM's own 256px tile
+  alone: IoU 0.79–0.89. (IEM *is* the NWS mosaic, so this mostly checks the
+  tile rendering, position and palette.)
+- **Colours.** N0Q uses IEM's own ramp, the same as its single-site `N0B`
+  (grey-blue below 10, blues to 18, greens 22–35, yellow 40, orange to 49.5,
+  red 50–59, white-pink-magenta 59.5–69, purple, cyan from 74.5). The key
+  `LEGENDS.reflIem` places its stops at the palette's own jumps (0–80 dBZ).
+- **Terms and CSP.** IEM's disclaimer: "The materials found on this website
+  are in the public domain and may be used freely by anyone for any lawful
+  purpose. Attributing the Iowa Environmental Mesonet of Iowa State University
+  would be appreciated." The existing IEM/NWS credit covers it. No CSP change:
+  `connect-src` already lists `mesonet.agron.iastate.edu`.
+- **Data cost of the listing.** It is fetched with RainViewer's metadata on
+  open, refresh and poll, but only when some tile of the current view is in
+  IEM's coverage; a view of Europe never pays for it. Panning into the US then
+  says IEM's imagery arrives with the next update.
 
 **NASA GIBS / GOES overlay**
 - `goes.js` is independent of radar and opt-in. A replacement is attached at
@@ -183,9 +290,11 @@ Every one of these cost real debugging time. None is obvious from the docs.
 **Clocks, across every feed**
 - `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send
   it on the wire while `res.headers.get('date')` returns `null` in a browser
-  unless the service explicitly exposes it. IEM's metadata JSON carries
-  `meta.valid` but no server-now value, which is why its metadata comes
+  unless the service explicitly exposes it. IEM's single-site metadata JSON
+  carries `meta.valid` but no server-now value, which is why its metadata comes
   through `serve.py` with IEM's `Date` forwarded as `X-Upstream-Date` (#38).
+  IEM's composite *listing* is different: its body carries `generated_at`, so
+  the US composite's clock is read directly, with no proxy (#20).
   A same-origin response's own `Date` is the local server's clock — this
   device's — and never counts as a source clock. Do not make mocks more
   privileged than production: the CORS-filtered path, and the proxied reply
@@ -193,7 +302,10 @@ Every one of these cost real debugging time. None is obvious from the docs.
 - Alerts never substitute `AlertCollection.updated`; it is collection-change
   time, not response time. Conditions accept explicit device-clock/unverified
   provenance. Single-site radar refuses imagery without a response-owned source
-  clock; composite history may remain labelled unverified.
+  clock; composite history may remain labelled unverified. Since #20 a
+  composite view drawn wholly from IEM is verified by the listing's
+  `generated_at`; any view with RainViewer tiles on screen stays unverified,
+  because the age shown is the oldest part's.
 
 **Byte accounting**
 - **No tile or API server here sends `Timing-Allow-Origin`**, so resource timing

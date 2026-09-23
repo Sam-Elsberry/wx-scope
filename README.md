@@ -234,15 +234,24 @@ the two cannot drift apart:
 
 ### Three radar products
 
-`1` **composite** — RainViewer's national mosaic. Works worldwide, has ~2 hours
-of past frames you can scrub and loop, and is the only product with history.
-Native tiles stop at zoom 7, so close-in views are upscaled and look soft.
+`1` **composite** — a national mosaic that works worldwide, has ~2 hours of
+past frames you can scrub and loop, and is the only product with history. Over
+the contiguous US it is **IEM's mosaic of the NWS NEXRAD network**, labelled
+with its *valid* time and dated by IEM's own clock (so its age is verified);
+everywhere else, and in Alaska, Hawaii and Puerto Rico, it is **RainViewer's**,
+labelled with its *generation* time. When the map crosses the edge of IEM's
+coverage you see a clear seam: each side keeps its own colours, the key shows
+both scales, and the caption names each source with its own time. IEM's
+coverage stops short of the Canadian and Mexican borders wherever NEXRAD cannot
+see, so rain from those countries' radars is never blanked. Native tiles stop
+at zoom 7, so close-in views are upscaled and look soft.
 Radar settings has a **data saver** for this product: it asks RainViewer for
 256px tiles instead of the 512px ones the app normally uses for sharper
 upscaling, which is roughly a third of the bytes for a softer picture past zoom
-7. It is off by default, every price on screen moves with it, and switching it
-while radar is open discards the frames you have cached and reloads the visible
-one — the control says what that costs before you touch it.
+7. It applies to RainViewer's tiles only; IEM's US tiles come at one size. It is
+off by default, every price on screen moves with it, and switching it while
+radar is open discards the frames you have cached and reloads the visible one —
+the control says what that costs before you touch it.
 
 `2` **site** — base reflectivity (`N0B`) from a single NEXRAD via IEM. Native to
 zoom 9, so it stays sharp exactly where the composite goes blurry, and it shows
@@ -262,9 +271,10 @@ fetches it from IEM and passes IEM's `Date` along in a header the page can read.
 It never substitutes your computer's clock. The imagery itself still comes
 straight from IEM. This is one more reason to launch with `run.cmd` or
 `serve.py`: without that route the app refuses single-site imagery rather than
-measure the one-hour cutoff against your own clock. The composite is unaffected
-and keeps its explicitly unverified age, because it is a labelled history
-product.
+measure the one-hour cutoff against your own clock. The composite needs no
+proxy: over the US its age is verified by the clock IEM states inside its scan
+list, and wherever RainViewer's tiles are on screen it keeps its explicitly
+unverified age, because it is a labelled history product.
 
 ### Two satellite products
 
@@ -355,7 +365,7 @@ and it is the same reason the IEM products above are fenced off so carefully.
 
 What GIBS does not give us is a readable clock — `Date` is sent but not exposed
 — so satellite age is measured against your device and labelled `unverified`,
-exactly as the composite is. Frame *identity* is source-owned; only the
+exactly as the composite is outside the US. Frame *identity* is source-owned; only the
 arithmetic turning it into "42 min old" is ours.
 
 Satellite also gets its own staleness thresholds, and not as a courtesy. GIBS is
@@ -389,7 +399,7 @@ reaches every frame regardless, because scrubbing costs one frame at a time.
 ### Storm motion
 
 `M`, then click a cell, step a frame or two, and click the same cell again. The
-app measures the two points against the two composite-generation timestamps and reports approximate speed,
+app measures the two points against the times of the imagery under each click (IEM's valid time inside the US, RainViewer's generation time elsewhere) and reports approximate speed,
 heading, and how long until it reaches you — with the track and the projection
 drawn on the map. It costs nothing: both frames are already loaded and already
 paid for.
@@ -401,8 +411,9 @@ the closest approach rather than pretending it arrives. The reading is a
 straight-line projection of two points you picked — the app says that too, every
 time, because storms turn, grow and die. RainViewer's timestamp is when it
 generated the composite, while contributing radar images can be from different
-times. The map, caption and motion result now say this explicitly; speed and
-arrival timing are estimates, not exact valid-time calculations.
+times; IEM's is a nominal five-minute label. The map, caption and motion result
+say which clocks were compared; speed and arrival timing are estimates, not
+exact valid-time calculations.
 
 Deliberately manual: automatic cell tracking would mean correlating two upscaled
 rendered images and reporting a number nobody could stand behind.
@@ -415,7 +426,7 @@ rendered images and reporting a number nobody could stand behind.
 | Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
-| Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
+| Composite | IEM NWS NEXRAD mosaic (contiguous US) + RainViewer mosaic (everywhere else) | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. Over the US each tile is four IEM requests (measured 2026-09-23 over active weather: ~30–34 KB average, 147 KB worst, no `Content-Length`, so metered at a sampled 8 KB per request); RainViewer 512px tiles averaged ~29 KB, 91 KB worst. IEM's scan listing (~0.8 KB) comes with each radar update, only when the view reaches the US. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |
 | Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
 | Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The `js/mapgl.js` adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
@@ -432,7 +443,9 @@ license is retained under `vendor/` (Leaflet and the Leaflet-MapLibre binding we
 The project is intentionally personal, educational and low-volume, matching the
 free RainViewer API's stated scope, and carries its required visible linked
 credit. Any future commercial or high-volume distribution must obtain terms
-from RainViewer or use a replacement source.
+from RainViewer or use a replacement source. IEM's material is public domain
+("may be used freely by anyone for any lawful purpose"; attribution to the
+Iowa Environmental Mesonet of Iowa State University is appreciated and shown).
 Public Nominatim requires identification, caching and an aggregate maximum of
 one request per second. The app therefore never calls the public endpoint
 directly. A served deployment must expose a compliant reverse proxy at a
@@ -661,7 +674,7 @@ places:
    at zoom 7, so past that a *single* radar tile is stretched across the whole
    window — counting screen tiles overstates radar cost by more than 10x. And
    the per-tile weight has to be for the tile size actually requested. The
-   composite is 512px by default — measured 84-92 KB over active weather
+   composite is 512px by default — measured 84-93.6 KB over active weather
    against 27 KB for the 256px equivalent, so quoting a 256px figure for it
    would understate a stormy view fourfold. Turning on the data saver switches
    the ceiling, the meter's average and the learned measurement together, so
@@ -833,9 +846,11 @@ service that owns a push subscription, not a rewrite of this.
 
 - **Lightning.** Genuinely useful next to reflectivity, and the obvious gap in
   what's on the map. No free tile source found so far that permits this use.
-- **A second opinion on the composite.** RainViewer is a single point of failure
-  for the only product with history. A fallback mosaic would need the same
-  timestamp-and-staleness treatment before it went anywhere near the map.
+- **More regional composites.** The US is now IEM's NWS mosaic (#20) and
+  RainViewer covers the rest, so RainViewer is still a single point of failure
+  outside the US. Another region (Canada, Europe) is a new entry in
+  `REGIONAL_SOURCES` in `radar.js`, provided the source publishes a scan list
+  with a readable clock (see docs/handoff/10-roadmap.md).
 - **Warned-area filtering in the watchlist.** Severity filtering is in; filtering
   by *which part* of a place is warned is not. A row still reports an alert that
   covers one corner of the county the same as one overhead.
