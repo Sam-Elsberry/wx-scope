@@ -169,6 +169,21 @@ def main():
         launcher = (ROOT / "run.cmd").read_text(encoding="utf-8")
         assert "serve.py %PORT% --open-browser" in launcher
         assert "timeout /t" not in launcher
+        # An unescaped ")" in an echo inside a parenthesised block ends the
+        # block early: "(file://)" made the "no Python" message, pause and
+        # exit run even when Python 3.11 had been found.
+        depth = 0
+        for number, raw in enumerate(launcher.splitlines(), 1):
+            line = raw.strip()
+            if depth and line.lower().startswith("echo"):
+                bare = line.replace("^(", "").replace("^)", "")
+                assert "(" not in bare and ")" not in bare, \
+                    "run.cmd line %d: unescaped parenthesis inside a block" % number
+            if line.endswith("("):
+                depth += 1
+            elif line == ")":
+                depth -= 1
+        assert depth == 0, "run.cmd has unbalanced blocks"
         print("PASS occupied-port startup cannot open a browser")
     finally:
         server.shutdown()
