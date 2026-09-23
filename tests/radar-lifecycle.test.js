@@ -38,8 +38,15 @@ function composite(times, exposeDate) {
   }, { exposeDate });
 }
 
+// #38: single-site metadata comes through serve.py, which forwards IEM's own
+// clock as X-Upstream-Date. Its plain Date is serve.py's (the device clock),
+// so `exposeDate === false` models a response that carries only that one.
 function site(epoch, exposeDate, date) {
-  return response({ meta: { valid: new Date(epoch * 1000).toISOString() } }, { exposeDate, date });
+  const clock = date || new Date().toUTCString();
+  return response({ meta: { valid: new Date(epoch * 1000).toISOString() } }, {
+    date: clock,
+    headers: exposeDate === false ? {} : { 'X-Upstream-Date': clock }
+  });
 }
 
 function satellite(epoch, options) {
@@ -434,15 +441,39 @@ async function openSatellite(h, epoch, product) {
     assert.match(h.elements.get('frameCacheHelp').textContent, /cached, free/);
   }
 
-  /* D05 — the real browser cannot read an unexposed cross-origin Date. */
+  /* D05 — without IEM's forwarded clock, single-site imagery is refused. The
+     response's own Date is the local server's clock and must not stand in. */
   {
     const h = harness();
     await h.WX.radar.setProduct('site');
     h.setFetcher(() => site(now - 120, false));
     await h.WX.radar.openRadar();
     assert.strictEqual(h.tileLayers.length, 0,
-      'single-site tiles were requested after CORS filtered the source clock');
+      'single-site tiles were requested with no forwarded source clock');
     assert.match(h.elements.get('layerAbout').textContent, /freshness limit cannot be verified/i);
+  }
+
+  /* #38 — a verified forwarded clock draws single-site imagery, measured
+     against IEM's clock rather than the device's. */
+  {
+    const h = harness();
+    await h.WX.radar.setProduct('site');
+    // The device runs an hour fast. Against its own clock this 10-minute-old
+    // scan would read 70 minutes old and be refused.
+    const iemNow = new Date(Date.now() - 3600 * 1000);
+    h.setFetcher(() => site(Math.floor(iemNow.getTime() / 1000) - 600, true, iemNow.toUTCString()));
+    const opening = h.WX.radar.openRadar();
+    await until(() => h.tileLayers.length === 1, 'a forwarded source clock did not draw single-site imagery');
+    assert.ok(h.fetchUrls.every(url => /^iem\/ridge\/[A-Z]{3}\/N0B_0\.json$/.test(url)),
+      'single-site metadata went somewhere other than the same-origin pass-through: ' + h.fetchUrls.join(', '));
+    h.settle(h.tileLayers[0], 2, 0);
+    await opening;
+    assert.strictEqual(h.WX.radar.open, true);
+    assert.strictEqual(h.visibleTiles().length, 1, 'the verified single-site scan was not drawn');
+    assert.match(h.tileLayers[0]._url, /^https:\/\/mesonet\.agron\.iastate\.edu\/cache\/tile\.py\//,
+      'single-site tiles no longer come straight from IEM');
+    assert.doesNotMatch(h.elements.get('radarMapStatus').textContent, /unverified/,
+      'a forwarded IEM clock was not treated as verified');
   }
 
   /* D06 — composite all-error retains verified imagery; partial is explicit. */

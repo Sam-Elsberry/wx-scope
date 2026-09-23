@@ -255,14 +255,16 @@ spotting rotation. Also one scan only.
 Both single-site products offer a picker of nearby sites, and walk outward
 automatically if the nearest one isn't publishing.
 
-There is one deliberate browser-safety limitation: IEM currently sends an HTTP
-`Date` header but does not expose it to cross-origin JavaScript. Because the
-one-hour safety cutoff cannot be proven from the device clock, an ordinary
-direct-browser IEM request is refused before tiles are drawn. SITE and VELOCITY
-can render only when the metadata response provides a readable source clock
-(for example if IEM changes its CORS headers or a future same-origin radar proxy
-is added). The composite remains usable with an explicitly unverified age
-because it is a labelled history product.
+Both need IEM's own clock, and IEM does not let a browser read it: it sends an
+HTTP `Date` header but does not expose it to cross-origin JavaScript. So the
+small (~150 B) "what is the latest scan" request goes through `serve.py`, which
+fetches it from IEM and passes IEM's `Date` along in a header the page can read.
+It never substitutes your computer's clock. The imagery itself still comes
+straight from IEM. This is one more reason to launch with `run.cmd` or
+`serve.py`: without that route the app refuses single-site imagery rather than
+measure the one-hour cutoff against your own clock. The composite is unaffected
+and keeps its explicitly unverified age, because it is a labelled history
+product.
 
 ### Two satellite products
 
@@ -414,7 +416,7 @@ rendered images and reporting a number nobody could stand behind.
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
-| Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Direct browser responses currently lack a readable source clock, so the app refuses imagery rather than trust the device clock. |
+| Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |
 | Satellite | NASA GIBS `wmts/epsg3857/best`, GOES-East/West ABI | Band 2 visible native to z7, band 13 infrared to z6. Freshness is one HEAD per probe: headers only, no body. Measured tiles 14–97 KB depending on band, zoom and cloud. |
 | Basemap | OpenFreeMap / OpenMapTiles vectors | Free public instance, no key or registration; local label-free dark style capped at source z8 and overzoomed to bound hotspot use. Bought one view at a time: cheap views load silently, wide views get an on-map priced choice, and one switch turns it off entirely. The `js/mapgl.js` adapter drives source zoom one below the displayed zoom; 2026-08-26 browser-compressed samples ranged from 115–536 KB at source z3 and about 49–155 KB over populated source-z8 samples. |
 | Town names | US Census Bureau 2024 Gazetteer, shipped in `data/` (public domain) | Opt-in, zoom ≥ 11 only. Reads the same offline places index as city/ZIP search below — a synchronous local lookup, no network per pan/zoom. If the index isn't downloaded yet, a Download button shows its exact size before fetching anything. |
@@ -515,10 +517,11 @@ Because of the first two, a single-site product is never drawn without a
 timestamp from the source's metadata JSON, and never drawn if that timestamp is
 more than an hour old. That hour must be measured against the *source's* clock,
 not your computer's — a machine an hour slow would otherwise accept and draw a
-two-hour-old scan. HTTP `Date` is not CORS-safelisted; current direct IEM
-responses do not expose it, so the app stops after the first metadata probe and
-refuses the imagery. If a readable source clock is available, implausibly future
-or old scans are still refused outright.
+two-hour-old scan. HTTP `Date` is not CORS-safelisted and IEM does not expose
+it, so `serve.py` fetches the metadata and forwards IEM's `Date` in a header
+the page can read (`X-Upstream-Date`), never its own clock. Without that header
+the app stops after the first metadata probe and refuses the imagery. With it,
+implausibly future or old scans are still refused outright.
 
 If the nearest site isn't publishing, the resolver walks out to the next one (up
 to three probes) before giving up and telling you nothing is available. Empty is

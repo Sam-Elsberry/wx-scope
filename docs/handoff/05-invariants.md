@@ -96,8 +96,12 @@ model that filtered view. Each module therefore records explicit provenance:
 - `radar.js` — source skew belongs to the metadata response being judged and is
   installed only if that product/generation wins. Composite history may show a
   labelled unverified age. Single-site products have a hard one-hour cutoff and
-  are conservatively refused when no readable source clock exists; current
-  direct IEM browser responses take this path.
+  are conservatively refused when no readable source clock exists. Direct IEM
+  responses always took this path (IEM does not expose `Date`), so the
+  metadata now comes through `serve.py`, which forwards IEM's `Date` as
+  `X-Upstream-Date` (#38). That response is judged by the forwarded header
+  alone: its own `Date` would be `serve.py`'s, i.e. this device's clock, and
+  `serve.py` sends none. No forwarded header still means refusal.
 - `conditions.js` — an observation carries either bounded response-clock skew or
   explicit device-clock/unverified provenance. Current direct NWS responses do
   not expose `Date`, and that production branch is tested.

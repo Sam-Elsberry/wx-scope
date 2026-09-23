@@ -17,6 +17,7 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 | `js/viewspend.js` | The pan/zoom spend gate for the raster weather layers (§5.10). Owns the threshold preference, the combined quote across every paid layer, the on-map refusal, and holds/releases weather tile layers through `mapgl.js`'s `holdTiles()`/`releaseTiles()`. |
 | `js/radar.js` | Products, frame layers, playback, staleness, storm motion, auto-poll, cost estimates. **Largest and trickiest file.** |
 | `js/goes.js` | Independent opt-in GOES overlay: transactional tile admission, recurring view health, age/status, opacity, satellite policy and cost. |
+| `serve.py` | Not a browser script, but part of the app since #22: the local static server (`Cache-Control`, content `ETag`s, the response CSP) and one same-origin route, `/iem/ridge/<SITE>/<N0B\|N0S>_0.json`, that fetches IEM's single-site metadata and forwards IEM's `Date` as `X-Upstream-Date` so `radar.js` has a readable source clock (#38, §6). It proxies nothing else. |
 | `js/ui.js` | Side panel, keyboard table, situation summary, data-cap response, service worker, boot order. |
 
 `ui.js` `boot()` registers cap listeners, calls module `initUI()` methods, then

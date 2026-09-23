@@ -16,7 +16,10 @@ Use `serve.py`, **not** `python -m http.server`. It supplies
 `ETag`. `If-None-Match` is authoritative, so a file changed twice within one
 whole-second mtime cannot be validated as unchanged. Without revalidation you
 will spend hours debugging code that is not running. This has happened.
-Repeatedly.
+Repeatedly. It also serves `/iem/ridge/<SITE>/<N0B|N0S>_0.json`, the
+pass-through that gives single-site radar IEM's clock (#38, §6); any other
+server 404s it and single-site radar is refused. That route stays stdlib-only
+and 3.7-compatible like the rest of the file.
 
 `serve.py` needs **Python 3.7 or newer**, and `run.cmd` checks both of its
 interpreter branches against that floor. Keep it that way: 3.9-only niceties

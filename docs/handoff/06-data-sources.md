@@ -23,6 +23,26 @@ Every one of these cost real debugging time. None is obvious from the docs.
   *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
   but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
   different rendering path and a per-frame cost this app can't justify.
+- **Its clock is not readable from a browser, so the metadata goes through
+  `serve.py`** (#38). `ridge/<SITE>/<CODE>_0.json` sends `Date` and
+  `Access-Control-Allow-Origin: *` but no `Access-Control-Expose-Headers`
+  (checked 2026-09-22), so `res.headers.get('date')` is `null` in every real
+  browser and single-site imagery was always refused (§5.2a). `radar.js` now
+  asks `serve.py` for `iem/ridge/<SITE>/<CODE>_0.json`, same-origin; `serve.py`
+  fetches the IEM file and copies IEM's `Date` into `X-Upstream-Date`. That
+  route is the whole proxy: `SITE` `^[A-Z]{3}$`, `CODE` `N0B`/`N0S`, raw path
+  only (no query, no percent-encoding), IEM host only, no redirects followed,
+  10 s timeout, 16 KB body cap, the body must parse as JSON, IEM's status
+  passes through (a 404 stays a 404, with IEM's clock). It never offers its own
+  clock: with no usable upstream `Date` there is no `X-Upstream-Date`, and the
+  proxied reply carries no `Date` of its own either (`send_response_only`).
+  `radar.js` reads only `X-Upstream-Date` on this response, never `date`, and
+  treats a 404 without it as a failure rather than "site not publishing" — a
+  server without the route 404s every `/iem/` path. The path is registered with
+  `WX.registerApiPath`, so the DATA panel charges it to IEM from its
+  `Content-Length` (measured 87 B for `TLX/N0B`), exactly as before. Tiles stay
+  direct from IEM. Measured live 2026-09-23: `X-Upstream-Date` matched the
+  wall clock to the second.
 - **Colours are IEM's own, not the NWS standard ramps.** The palettes are
   published at `GIS/legends/N0B.gif` and `N0S.gif`. The `N0B` ramp is linear in
   dBZ (grey below 0, grey-blue 0-10, greens 20-35, yellow 40, red 50-60, white
@@ -143,8 +163,12 @@ Every one of these cost real debugging time. None is obvious from the docs.
 - `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send
   it on the wire while `res.headers.get('date')` returns `null` in a browser
   unless the service explicitly exposes it. IEM's metadata JSON carries
-  `meta.valid` but no server-now value. Do not make mocks more privileged than
-  production: the CORS-filtered path is a first-class regression case.
+  `meta.valid` but no server-now value, which is why its metadata comes
+  through `serve.py` with IEM's `Date` forwarded as `X-Upstream-Date` (#38).
+  A same-origin response's own `Date` is the local server's clock — this
+  device's — and never counts as a source clock. Do not make mocks more
+  privileged than production: the CORS-filtered path, and the proxied reply
+  with no forwarded clock, are first-class regression cases.
 - Alerts never substitute `AlertCollection.updated`; it is collection-change
   time, not response time. Conditions accept explicit device-clock/unverified
   provenance. Single-site radar refuses imagery without a response-owned source
