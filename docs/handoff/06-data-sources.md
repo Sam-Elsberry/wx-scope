@@ -87,6 +87,27 @@ Every one of these cost real debugging time. None is obvious from the docs.
   "nothing downloaded yet".
 
 **RainViewer (composite reflectivity)**
+- **The colour scheme is fixed.** The free API ignores the `{color}` path
+  segment: on 2026-09-23 schemes 0, 1, 2, 4, 6 and 8 all returned
+  byte-identical tiles, and every colour in 16 live z6 tiles matched the
+  "Universal Blue" column of RainViewer's published table
+  (`rainviewer.com/files/rainviewer_api_colors_table.csv`, rain section)
+  exactly. Only the `{smooth}_{snow}` segment changes the image. So the
+  composite can never be shown in the green-yellow-red NWS ramp that most
+  radar apps use; that is the main reason it "looks different". The colour key
+  in `radar.js` is built from that table: translucent tan below 15 dBZ, blues
+  15–34, yellow–orange 35–44, reds 45–54, pink 55–64, white from 65.
+- **Accuracy against NWS, measured 2026-09-23.** The 15:50Z frame (16 z6 tiles,
+  Southeast US, unsmoothed) was decoded to dBZ through that table and compared
+  with IEM's `USCOMP/n0q_0.png` national mosaic for the same valid time
+  (`dBZ = index / 2 − 32`), pooled over each RainViewer pixel. Rain areas
+  ≥ 20 dBZ overlap with IoU 0.75–0.77; RainViewer's value falls between the
+  NWS mean and the NWS maximum inside its pixel (median +1.4 dBZ against the
+  mean, −2.5 against the max; 78–83 % within 5 dBZ). No position offset.
+  The disagreement is in small cores ≥ 50 dBZ (IoU 0.22–0.30), which is what
+  a z7-capped, smoothed composite does to them. Things that differ from other
+  apps by design, not error: the tan wash below 15 dBZ (most apps hide it),
+  smoothing on (`1_1`), and imagery stretched past z7.
 - Frame path ids are opaque hexadecimal strings now (historically decimal).
   `compositeData()` deliberately allows only `/vN/radar/[0-9a-f]+`; do not
   tighten this back to digits-only or broaden it to arbitrary path text.

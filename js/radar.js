@@ -1021,23 +1021,26 @@
   }
 
   /* ================= colour key =================
-     The composite key is deliberately unlabelled by dBZ: the palette is
-     RainViewer's own and its exact thresholds aren't published per-tile, so
-     inventing numbers would be worse than describing the direction of the
-     scale. The single-site keys are IEM's own ramps, read row by row off the
+     The composite key is RainViewer's "Universal Blue" palette, read from the
+     table RainViewer publishes (rainviewer.com/files/rainviewer_api_colors_table.csv,
+     rain section). Every colour in live tiles matched it exactly (checked
+     2026-09-23 over 16 z6 tiles), so the stops sit at real dBZ and the ticks
+     carry numbers. The free API ignores the colour-scheme path segment: every
+     scheme id returns this palette (§6). The single-site keys are IEM's own ramps, read row by row off the
      legends IEM publishes (GIS/legends/N0B.gif, N0S.gif) and checked against
      the pixels of live tiles: IEM does not use the NWS standard ramp, and a key
      that assumed it showed cyan where the map shows grey-blue. N0B is
      positioned linearly over 0-80 dBZ, so its stops sit at real thresholds and
      the ticks can carry numbers. */
   const LEGENDS = {
-    // Stops sampled from real RainViewer tiles rather than assumed: the palette
-    // runs dark blue through cyan to yellow, with orange and red at the top.
-    // There is no green or magenta in it, which a guessed ramp had wrong.
+    // Positioned over 0-70 dBZ with hard edges where the palette jumps:
+    // translucent tan below 15 (drizzle, clutter and virga that most apps
+    // hide), light to dark blue 15-34, yellow to orange 35-44, red to dark red
+    // 45-54, pink 55-64, white from 65. There is no green for ordinary rain.
     refl: {
-      title: 'composite reflectivity',
-      stops: ['#004768', '#0077aa', '#00a3e0', '#ffee00', '#ff9c00', '#e60000'],
-      lo: 'light', hi: 'heavy'
+      title: 'composite reflectivity \u00b7 dBZ',
+      stops: ['#827b69 0%', '#ded097 21.43%', '#88ddee 21.43%', '#004768 50%', '#ffee00 50%', '#ff8100 64.29%', '#ff4400 64.29%', '#5d0000 78.57%', '#ffaaff 78.57%', '#ff4eff 92.86%', '#ffffff 92.86%', '#ffffff 100%'],
+      ticks: ['0', '10', '20', '30', '40', '50', '60', '70']
     },
     // IEM's N0B ramp as positioned stops over 0-80 dBZ: grey-blue below 10,
     // light blue to 20, greens to 35, yellow to orange at 40-50, red to dark
