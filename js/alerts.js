@@ -15,6 +15,9 @@
   'use strict';
 
   const $ = WX.$;
+  // Price suffix for a button label; empty on an unmetered connection.
+
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
   const SEV_RANK = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3, Unknown: 4 };
   const ALERT_CACHE_VERSION = 2;
   const ALERT_CLOCK_VERSION = 1;
@@ -191,7 +194,7 @@
     } finally {
       clearTimeout(slowTimer);
       if (requestIsCurrent(requestLocationSeq, lat, lon)) {
-        $('alertsCheckBtn').disabled = false; $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+        $('alertsCheckBtn').disabled = false; $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
       }
     }
   }
@@ -1114,7 +1117,7 @@
       // persisted baseline against the already-restored coordinates here.
       restoreSeenBaseline();
       $('alertsCheckBtn').onclick = load;
-      $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+      $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
       if ($('costAlerts')) $('costAlerts').textContent = alertCost();
       if ($('watchDetailCloseBtn')) $('watchDetailCloseBtn').onclick = closeWatchDetails;
       $('autoToggle').onchange = syncPoller;
@@ -1122,6 +1125,12 @@
       $('adaptToggle').onchange = syncPoller;
       $('watchBtn').onclick = checkSaved;
       if ($('watchFilter')) $('watchFilter').onchange = e => setWatchFilter(e.target.value);
+      WX.on('metered', () => {
+        const btn = $('alertsCheckBtn');
+        if (!btn.disabled && /^Check alerts/.test(btn.textContent)) {
+          btn.textContent = 'Check alerts' + priceTag(' · ' + alertCost());
+        }
+      });
       WX.on('saved:changed', renderWatchCost);
       renderWatchCost();
 
@@ -1184,7 +1193,7 @@
         // failure line, and neither describes this place. Clear it here.
         if ($('alertRequestStatus')) $('alertRequestStatus').textContent = '';
         $('alertsCheckBtn').disabled = false;
-        $('alertsCheckBtn').textContent = 'Check alerts · ' + alertCost();
+        $('alertsCheckBtn').textContent = 'Check alerts' + priceTag(' · ' + alertCost());
         renderUnchecked();
         renderMeta();
         renderCount();

@@ -30,6 +30,12 @@ These are not preferences. Changing any of them changes what the app *is*.
   a visible trigger, a cost estimate, and a line in the DATA panel. This applies
   to clever ideas too — the tile-size measurement in `core.js` would have been a
   silent background re-download, so it is a checkbox that is off by default.
+  The one sanctioned exception is the header's **Unmetered** switch
+  (`WX.metered`): the owner flips it once to say "I'm not counting bytes
+  right now". It stops the ask-first gates, hides prices on buttons, and
+  loads alerts, conditions and radar when a location is set. Metered stays the
+  default, the DATA panel still counts every byte, and a set cap still stops
+  everything. New spending code must honour both modes.
 - **These docs are part of the code.** A change that leaves them stale is not
   finished. The automated suites (§8) now catch regressions in everything that
   can be checked without a network, but the upstream feeds are actively

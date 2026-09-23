@@ -124,7 +124,7 @@ async function run() {
         // #21: without a geocoder proxy, served search uses the offline city/ZIP
         // index. It is enabled, but boot must not have fetched the index.
         assert(await h.page.locator('#searchIn').isEnabled());
-        assert.match(await text(h.page, '#searchBtn'), /city\/ZIP index/);
+        assert.match(await h.page.locator('#searchBtn').getAttribute('title'), /city\/ZIP index/);
         assert.match(await text(h.page, '#geocodeNote'), /City and ZIP search work offline/i);
         assert(await h.page.locator('#locBtn').isVisible());
         assert.strictEqual(h.state.requests.length, 0, 'boot spent provider data');

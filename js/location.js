@@ -8,6 +8,9 @@
   'use strict';
 
   const $ = WX.$;
+  // Price suffix for a button label; empty on an unmetered connection.
+
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
 
   // Direct browser traffic cannot enforce Nominatim's aggregate request limit
   // across every tab and user of a deployment. Geocoding is therefore disabled
@@ -766,14 +769,15 @@
       $('searchIn').disabled = !searching;
       $('searchBtn').disabled = !searching;
       setSearchResultsOpen(false);
-      $('searchBtn').textContent = geocoding ? 'Search · ~0.5 KB'
-        : localOnly ? 'Search · city/ZIP index' : 'Search unavailable';
+      $('searchBtn').textContent = geocoding ? 'Search' + priceTag(' · ~0.5 KB')
+        : localOnly ? 'Search' : 'Search unavailable';
+      $('searchBtn').title = localOnly && !geocoding ? 'Searches the offline city/ZIP index' : '';
       $('nameLocBtn').onclick = () => {
         if (WX.hasLocation()) reverseLookup(WX.state.lat, WX.state.lon);
       };
       $('nameLocBtn').disabled = !geocoding;
       $('nameLocBtn').textContent = geocoding
-        ? 'Name this location · ~1 KB' : 'Naming unavailable';
+        ? 'Name this location' + priceTag(' · ~1 KB') : 'Naming unavailable';
       if ($('costSearch')) $('costSearch').textContent = geocoding ? '~0.5 KB'
         : localOnly ? 'free after one-time index download' : 'proxy required';
       if ($('costName')) $('costName').textContent = geocoding ? '~1 KB' : 'proxy required';

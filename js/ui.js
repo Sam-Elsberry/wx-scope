@@ -874,6 +874,33 @@
     };
   }
 
+  /* ---------- metered / unmetered ----------
+     On an unmetered line, a place is "show me the weather", not a menu of
+     priced buttons: alerts, conditions and radar load as soon as there is a
+     location, the switch is flipped to unmetered, or the app opens on a saved place.
+     Each goes through its own button's normal path, so the meter charges it
+     exactly as a click would. A set cap still stops it (§5.8). */
+  function renderMetered() {
+    const btn = $('meteredBtn');
+    if (!btn || !WX.metered) return;
+    const on = WX.metered.on;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.textContent = on ? 'Metered' : 'Unmetered';
+    btn.title = on
+      ? 'Asks before big downloads and shows costs. Click to stop asking.'
+      : 'Loads weather without asking. Usage is still counted. Click to ask first again.';
+  }
+  function autoLoad() {
+    if (!WX.metered || WX.metered.on || !WX.hasLocation() || (WX.data && WX.data.capHit)) return;
+    const alertsBtn = $('alertsCheckBtn');
+    if (!WX.alerts.everChecked && alertsBtn && !alertsBtn.disabled) alertsBtn.click();
+    const condBtn = $('condBtn');
+    if (!WX.conditions.summary() && condBtn && !condBtn.disabled) condBtn.click();
+    if (!WX.radar.open && !WX.radar.loading) WX.radar.openRadar();
+  }
+  // After every other 'location' listener has reset its module for the new place.
+  const autoLoadSoon = () => setTimeout(autoLoad, 0);
+
   /* ---------- boot ---------- */
   function boot() {
     // Cap listeners must exist before core evaluates persisted usage. Modules
@@ -908,6 +935,14 @@
       link.href = url; link.download = 'wx-scope-summary.txt'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    if ($('meteredBtn') && WX.metered) $('meteredBtn').onclick = () => {
+      WX.metered.set(!WX.metered.on);
+      WX.toast(WX.metered.on ? 'Metered: asks before big downloads' : 'Unmetered: loads without asking');
+    };
+    WX.on('metered', () => { renderMetered(); autoLoadSoon(); });
+    WX.on('location', autoLoadSoon);
+    WX.on('data:ready', autoLoadSoon);
+    renderMetered();
     if ($('changeLocationBtn')) $('changeLocationBtn').onclick = openLocation;
     if ($('locationCancelBtn')) $('locationCancelBtn').onclick = closeLocation;
     if ($('watchAddBtn')) $('watchAddBtn').onclick = openLocation;

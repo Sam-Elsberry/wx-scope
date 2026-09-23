@@ -89,8 +89,10 @@
   /* ---------- pricing ---------- */
 
   function allowanceBytes() {
-    if (limitKB === NEVER_ASK_KB) return Infinity;
-    const limit = limitKB * 1024;
+    const unmetered = WX.metered && !WX.metered.on;
+    if (limitKB === NEVER_ASK_KB && !unmetered) return Infinity;
+    // Unmetered: never ask on its own account, but a set cap still limits.
+    const limit = unmetered ? Infinity : limitKB * 1024;
     if (!WX.data || !WX.data.cap) return limit;
     const used = WX.data.capScope === 'today' ? WX.data.todayBytes : WX.data.totalBytes;
     const left = Math.max(0, WX.data.cap * 1048576 - used);
@@ -374,6 +376,7 @@
       // A cap crossing mid-gesture must not release what it just held.
       WX.on('data:cap', () => { if (held) settle(); });
       WX.on('data:uncap', () => { if (held) settle(); });
+      WX.on('metered', () => { if (held) settle(); });
       WX.on('map', state => {
         if (!state.open) { held = false; adopted.clear(); hideGate(); notifyHold(); }
       });

@@ -179,6 +179,26 @@ const move = () => { WX.emit('map:viewchange'); WX.emit('map:viewsettled'); };
   WX.viewspend.setLimit(384);
 }
 
+/* ---- 6b. unmetered stops asking, but a set cap still limits ---- */
+{
+  WX.viewspend.setLimit(384);
+  WX.metered = { on: false };
+  WX.data.cap = 0;
+  assert.strictEqual(WX.test.viewSpendAllowance(), Infinity, 'unmetered still gated a view');
+  radarQuote = { expected: 5000 * 1024, ceiling: 5000 * 1024 };
+  move();
+  assert.strictEqual(gate().hidden, true, 'unmetered still showed the gate');
+  assert.strictEqual(WX.test.viewSpendHeld(), false, 'unmetered left the layers held');
+  WX.data.cap = 5;
+  WX.data.totalBytes = 4 * 1048576;
+  assert.strictEqual(WX.test.viewSpendAllowance(), 1048576 * 0.1,
+    'unmetered ignored a set cap');
+  WX.data.cap = 0;
+  WX.data.totalBytes = 0;
+  radarQuote = null;
+  delete WX.metered;
+}
+
 /* ---- 7. a layer with nothing drawn is not a paid layer ---- */
 {
   radarQuote = null;

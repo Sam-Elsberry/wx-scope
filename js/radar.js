@@ -78,6 +78,9 @@
   'use strict';
 
   const $ = WX.$;
+  // Price suffix for a button label; empty on an unmetered connection.
+
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
 
   // Beyond this, "nearest NEXRAD site" is meaningless (a European GPS fix would
   // otherwise silently compute the Azores site, 2000+km away). No free public
@@ -874,7 +877,7 @@
       (WX.data.capHit ? ' · manual action allowed over cap' : '');
     const startRadar = $('startRadarBtn');
     if (startRadar) {
-      startRadar.textContent = opening ? 'Loading radar…' : open ? 'Hide radar' : 'Show radar · ' + actionQuote;
+      startRadar.textContent = opening ? 'Loading radar…' : open ? 'Hide radar' : 'Show radar' + priceTag(' · ' + actionQuote);
       startRadar.disabled = opening || !WX.hasLocation();
     }
     const load = BASEMAP_SETUP_BYTES + base + frame;
@@ -2957,6 +2960,7 @@
         stopHistPlay();
         renderCosts();
       });
+      WX.on('metered', () => renderCosts());
 
       // A new location invalidates any manually-picked site, and any motion
       // measurement, which was relative to the old one.
