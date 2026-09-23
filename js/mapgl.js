@@ -548,8 +548,12 @@
         const bytes = await this._fetchBytes(part.url, signal);
         return createImageBitmap(new Blob([bytes]));
       }));
+      // Decoded parts are GPU-backed; release them once drawn or abandoned.
+      const release = () => settled.forEach(r => {
+        if (r.status === 'fulfilled' && r.value && typeof r.value.close === 'function') r.value.close();
+      });
       const failed = settled.find(s => s.status === 'rejected');
-      if (failed) throw failed.reason;
+      if (failed) { release(); throw failed.reason; }
       const canvas = makeCanvas(size);
       const ctx = canvas.getContext('2d');
       plan.parts.forEach((part, i) => {
@@ -562,6 +566,7 @@
         ctx.drawImage(settled[i].value, part.x || 0, part.y || 0, part.w || size, part.h || size);
         ctx.restore();
       });
+      release();
       return createImageBitmap(canvas);
     },
 

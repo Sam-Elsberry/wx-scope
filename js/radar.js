@@ -250,7 +250,9 @@
   ];
   // Ceiling per displayed tile, which is four IEM tiles (see `parts` below).
   // Worst measured 2026-09-23 over active weather: see docs/handoff/06.
-  const IEM_COMPOSITE_TILE_BYTES = 160 * 1024;
+  // 192 KB: the worst displayed tile measured was 147.3 KB, but four
+  // children at the worst single request measured (46.7 KB) is 187 KB.
+  const IEM_COMPOSITE_TILE_BYTES = 192 * 1024;
   const IEM_COMPOSITE_SOURCE = 'iem@comp';
   const REGIONAL_SOURCES = [{
     id: 'iem',
@@ -528,9 +530,10 @@
         // Nothing in view is this source's: its listing would be bytes
         // spent on imagery nobody sees, on every poll. Its tiles stay
         // RainViewer's until an update made over its coverage asks.
-        data.regional[src.id] = regionalInView(src)
+        const fresh = regionalInView(src)
           ? await loadRegionalListing(src, startS, endS)
           : { ok: false, skipped: true, times: [], clockSkewMs: null };
+        data.regional[src.id] = carryForward(src, fresh);
       }
       return data;
     });
@@ -547,6 +550,20 @@
     } catch (e) {
       return { ok: false, times: [], clockSkewMs: null, error: (e && e.message) || 'request failed' };
     }
+  }
+
+  /* A skipped or failed listing does not un-publish the scans an earlier one
+     listed: those frames still exist and their tiles are archived. Keeping
+     them keeps every frame's content key (and so its cached layer) stable;
+     without this, one failed or skipped poll changed every key, jumped a
+     history view to the newest frame and re-bought a cached loop. Only scans
+     newer than the last good listing are missing, and those frames stay
+     RainViewer's until a listing names them. The note says so. */
+  function carryForward(src, fresh) {
+    if (fresh.ok) return fresh;
+    const prev = reflMeta && reflMeta.regional && reflMeta.regional[src.id];
+    if (!prev || !prev.ok || !prev.times.length) return fresh;
+    return Object.assign({}, prev, { carried: true, skipped: !!fresh.skipped, error: fresh.error || null });
   }
 
   function regionalInView(src) {
@@ -642,7 +659,7 @@
   function compositeOnScreen(frame) {
     const f = frame || shownFrame;
     if (!isCompositeProduct() || !f || f.rvTime == null) return null;
-    const view = compositeView(f);
+    const view = compositeView(f, true);
     return { frame: f, rv: view.rv > 0, regional: REGIONAL_SOURCES.filter(s => view.regional[s.id] > 0) };
   }
 
@@ -653,6 +670,12 @@
     const on = compositeOnScreen(frame);
     if (!on) return frame ? frame.time : null;
     return on.regional.length ? frame.time : frame.rvTime;
+  }
+
+  // The committed picture's time as printed: frameShownTime for the
+  // composite, the frame time for everything else.
+  function shownEpoch() {
+    return shownFrame && isCompositeProduct() ? frameShownTime(shownFrame) : frameEpoch;
   }
 
   // The age belongs to the oldest part of the picture.
@@ -706,6 +729,10 @@
       'before that time, so the label can run slightly ahead of the newest scan inside it.';
     const failures = REGIONAL_SOURCES.map(src => {
       const r = reflMeta && reflMeta.regional && reflMeta.regional[src.id];
+      if (r && r.ok && r.carried && r.error) {
+        return ' The latest ' + src.title + ' listing failed (' + r.error + '); frames it had already listed stay ' +
+          src.label + '\'s, newer ones are RainViewer\'s.';
+      }
       if (!r || r.ok) return '';
       if (r.skipped) {
         // Asked for only when its coverage is in view; say when it will be.
@@ -1232,16 +1259,25 @@
     const px = 256 * Math.pow(2, Math.max(0, zoom - maxNativeZoom));
     const el = $('map');
     const w = el.clientWidth || 1200, h = el.clientHeight || 700;
-    const cols = Math.ceil(w / px) + 1, rows = Math.ceil(h / px) + 1;
+    // The window spans W x H source tiles around the centre; the +1 in the
+    // count is margin for misalignment, so the grid is anchored on the span
+    // (cx - W/2), not on the count, or it slides a column off screen.
+    const W = w / px, H = h / px;
+    const cols = Math.ceil(W) + 1, rows = Math.ceil(H) + 1;
     const n = Math.pow(2, z);
     const cx = (lon + 180) / 360 * n;
     const cy = (1 - mercY(lat) / Math.PI) / 2 * n;
-    const x0 = Math.floor(cx - cols / 2), y0 = Math.floor(cy - rows / 2);
+    const x0 = Math.floor(cx - W / 2), y0 = Math.floor(cy - H / 2);
+    // The extra column/row is priced (a sliver may be requested) but can lie
+    // wholly off screen, so labels read `visible` and prices read every tile.
+    const xLast = Math.floor(cx + W / 2 - 1e-9), yLast = Math.floor(cy + H / 2 - 1e-9);
     const out = [];
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
         const y = y0 + j;
-        out.push(y < 0 || y >= n ? null : { z: z, x: ((x0 + i) % n + n) % n, y: y });
+        out.push(y < 0 || y >= n ? null : {
+          z: z, x: ((x0 + i) % n + n) % n, y: y, visible: x0 + i <= xLast && y <= yLast
+        });
       }
     }
     return out;
@@ -1252,10 +1288,11 @@
   // the ceiling case: in every tile class a regional source costs at least
   // as much as RainViewer alone.
   const ALL_REGIONAL = { regional: REGIONAL_SOURCES.reduce((o, s) => { o[s.id] = true; return o; }, {}) };
-  function compositeView(frame) {
+  function compositeView(frame, visibleOnly) {
     const f = frame || ALL_REGIONAL;
     const view = { tiles: 0, rv: 0, regional: {} };
     for (const t of viewTiles(PRODUCTS.refl.nativeZoom)) {
+      if (visibleOnly && t && !t.visible) continue;
       view.tiles++;
       const use = t ? tileSources(f, t.z, t.x, t.y) : { rv: true, regional: [] };
       if (use.rv) view.rv++;
@@ -1765,7 +1802,7 @@
     const history = $('historyState');
     if (history) history.textContent = open && frameEpoch != null ?
       (viewingHistory() ? 'History · ' : 'Latest available · ') +
-      WX.timeOf(shownFrame ? frameShownTime(shownFrame) : frameEpoch) : '';
+      WX.timeOf(shownEpoch()) : '';
     const latest = $('latestFrameBtn');
     if (latest) latest.disabled = !open || !isFrameProduct() || !frames.length || (!viewingHistory() && pendingIdx == null);
     if (!open || !activeLayer()) { $('frameReadout').hidden = true; return; }
@@ -1819,7 +1856,7 @@
 
   function restoreCommittedTimeline() {
     if (!isFrameProduct() || frameEpoch == null) return;
-    $('histTime').textContent = WX.timeOf(shownFrame ? frameShownTime(shownFrame) : frameEpoch);
+    $('histTime').textContent = WX.timeOf(shownEpoch());
     const committedIndex = frames.findIndex(frame => frameKey(frame) === shownKey);
     if (committedIndex >= 0) {
       frameIdx = committedIndex;
@@ -2646,7 +2683,7 @@
     if (!motionMode || !e || !e.latlng) return;
     if (WX.location.picking) return;             // location picking owns the click
     if (frameEpoch == null) return;
-    const point = Object.assign({ lat: e.latlng.lat, lon: e.latlng.lng }, motionTimeAt(e.latlng.lat, e.latlng.lng));
+    const point = Object.assign({ lat: e.latlng.lat, lon: e.latlng.lng, frame: shownKey }, motionTimeAt(e.latlng.lat, e.latlng.lng));
 
     if (!motionA) {
       motionA = point;
@@ -2655,7 +2692,9 @@
         '. Step to a different frame (← →) and click the same cell.';
       return;
     }
-    if (point.time === motionA.time) {
+    // Same frame, or two frames whose imagery at these points has one time
+    // (outside the US a frame IEM ran ahead with shows RainViewer's newest).
+    if (point.frame === motionA.frame || point.time === motionA.time) {
       $('motionOut').textContent = 'Both clicks are on the same frame (' + WX.timeOf(point.time) +
         '). Step the timeline first — the motion is measured between two times.';
       return;
@@ -2863,7 +2902,7 @@
     } catch (e) {
       if (seq === refreshSeq && live()) {
         failRadar('Could not refresh radar.', e);
-        captionShort('Radar refresh failed' + (frameEpoch != null ? ' · showing ' + WX.timeOf(frameEpoch) : ' · no image'));
+        captionShort('Radar refresh failed' + (frameEpoch != null ? ' · showing ' + WX.timeOf(shownEpoch()) : ' · no image'));
         captionAbout(radarFailure + (frameEpoch != null ? ' The previous dated image remains visible.' : ' No image is available.') +
           ' Use Retry radar beside the quoted cost.');
       }
@@ -2974,7 +3013,12 @@
         let shown = true;
         if (j < 0) shown = await showFrame(frames.length - 1, { gen: gen }); // ours rolled off entirely
         else if (frameKey(latest) !== shownKey && wasAtLatest) shown = await showFrame(frames.length - 1, { gen: gen });
-        else renderCosts();
+        else {
+          renderCosts();
+          // The frame on screen is unchanged, but what the metadata says about
+          // its sources (a failed or carried IEM listing, #20) may not be.
+          if (activeLayer()) renderCompositeLabels();
+        }
         if (shown === false) return false;
         if (shown === true) pruneStaleFrames();
       }
@@ -3303,7 +3347,7 @@
         stopHistPlay();
         dropFrameLayers(shownKey);
         failRadar('Radar update cancelled.');
-        captionShort(radarFailure + (frameEpoch != null ? ' Showing ' + WX.timeOf(frameEpoch) + '.' : ' No radar image is shown.'));
+        captionShort(radarFailure + (frameEpoch != null ? ' Showing ' + WX.timeOf(shownEpoch()) + '.' : ' No radar image is shown.'));
         renderCosts();
       }
       const button = $('radarRefreshBtn');
@@ -3333,11 +3377,12 @@
     // Used by the clipboard summary in ui.js.
     summary() {
       if (!open || frameEpoch == null) return null;
-      const age = radarNowS() - frameEpoch;
+      const age = radarNowS() - ageEpoch();
       const stated = age < -SITE_MAX_FUTURE_S
         ? 'timestamp is ahead of the source clock'
         : WX.fmtAge(age) + ' old' + (clockVerified() ? '' : ', age unverified');
-      return P().tag + ' ' + P().readout + ' ' + WX.timeOf(frameEpoch) +
+      const on = compositeOnScreen();
+      return P().tag + ' ' + (on ? compositeTimesText(on) : P().readout + ' ' + WX.timeOf(frameEpoch)) +
         ' (' + stated + ')' +
         (siteUnconfirmed ? ', UNCONFIRMED — source unreachable' : '') +
         (tileHealth ? (tileHealth.state === 'partial'
@@ -3621,7 +3666,7 @@
       // Captions and frame times are printed in the location's zone.
       WX.on('timezone', () => {
         if (!open) return;
-        if (frameEpoch != null) $('histTime').textContent = WX.timeOf(frameEpoch);
+        if (frameEpoch != null) $('histTime').textContent = WX.timeOf(shownEpoch());
         if (isFrameProduct() && frameEpoch != null) {
           const committedIndex = frames.findIndex(frame => frameKey(frame) === shownKey);
           if (committedIndex >= 0) exposeFrameTime(frames[committedIndex], committedIndex, false);
@@ -3725,6 +3770,7 @@
   WX.test.framePrice = (frame, saver) => framePrice(frame, saver);
   WX.test.compositeOnScreen = () => compositeOnScreen();
   WX.test.shownFrame = () => shownFrame;
+  WX.test.viewTiles = z => viewTiles(z);
   WX.test.reflTileBytes = REFL_TILE_BYTES;
   WX.test.iemCompositeTileBytes = IEM_COMPOSITE_TILE_BYTES;
   WX.test.radarPollSeconds = pollSeconds;

@@ -506,6 +506,48 @@ function harness(opts) {
     assert.strictEqual(firstLayer.removed, true, 'the superseded layer stayed on the map');
     console.log('PASS a frame whose content changes is rebuilt, and the old picture stays until the new one loads');
   }
+  /* ---- 9. review regressions ---- */
+  {
+    // The view's tiles are the ones actually on screen: both edges of the
+    // visible span, not a grid slid a column left of it.
+    const h = harness({ center: { lat: 0, lng: 0 }, zoom: 8 });
+    await h.open();
+    for (const lng of [0.1, 0.9, 1.3, 2.6, -1.7]) {
+      h.WX.mapview.map.center = { lat: 0, lng };
+      const cx = (lng + 180) / 360 * 128, span = 1200 / 512;
+      const xs = h.WX.test.viewTiles(7).filter(Boolean).map(t => t.x);
+      assert.ok(xs.includes(Math.floor(cx - span / 2)) && xs.includes(Math.floor(cx + span / 2)),
+        'the priced/labelled tiles miss a visible column at lng ' + lng + ': ' + Array.from(new Set(xs)));
+      const vis = Array.from(new Set(h.WX.test.viewTiles(7).filter(t => t && t.visible).map(t => t.x))).sort((p, q) => p - q);
+      same(vis, Array.from({ length: Math.floor(cx + span / 2) - Math.floor(cx - span / 2) + 1 }, (_, i) => Math.floor(cx - span / 2) + i),
+        'the labelled (visible) tiles are not exactly the columns on screen at lng ' + lng);
+    }
+    console.log('PASS the view\'s tiles cover both edges of the visible span');
+  }
+  {
+    // A failed (or skipped) listing keeps the scans an earlier one named, so
+    // frame keys, cached layers and a history position survive the poll.
+    const h = hybrid({ lat: 38, lng: -97 }, 8);
+    await h.open();
+    const key = h.WX.test.shownFrame().key;
+    const layers = h.tileLayers.length;
+    h.setIem(async () => response({}, { ok: false, status: 502 }));
+    await h.poll();
+    assert.strictEqual(h.WX.test.shownFrame().key, key, 'one failed IEM listing changed the committed frame\'s key');
+    assert.strictEqual(h.tileLayers.length, layers, 'one failed IEM listing re-bought the visible frame');
+    assert.match(h.text('layerAbout'), /latest IEM NWS NEXRAD composite \(US\) listing failed \(HTTP 502\)/);
+    // The clipboard summary names the source's own time and readout word.
+    assert.match(h.WX.radar.summary(), /IEM valid T\d+ \(/, 'the summary called IEM\'s valid time a generation time');
+    // Storm motion: two clicks on one frame are refused even when the two
+    // sides of the seam have different times.
+    h.moveTo({ lat: 49.5, lng: -90 }, 5);
+    h.elements.get('motionBtn').onclick();
+    h.WX.emit('map:click', { latlng: { lat: 40, lng: -95 } });
+    h.WX.emit('map:click', { latlng: { lat: 52, lng: -95 } });
+    assert.match(h.text('motionOut'), /Both clicks are on the same frame/, h.text('motionOut'));
+    console.log('PASS a failed listing keeps frame keys; summary and motion name the right time');
+  }
+
   /* ---- 8. the meter: IEM composite tiles have their own learned bucket ---- */
   {
     const coreSource = fs.readFileSync(path.join(ROOT, 'js', 'core.js'), 'utf8');

@@ -211,7 +211,13 @@ old picture under the new description. A new key makes it a new frame, which
 §5.6's rolling-window path already handles: the displayed layer stays until
 the replacement has loaded. `shownKey`/`shownFrame` are the committed
 identity; `frameEpoch` stays the committed *time*. Satellite frames have no
-`key`, so theirs is the time, as before.
+`key`, so theirs is the time, as before. For the same reason a skipped or failed IEM listing
+carries the last good one forward (`carryForward()`): scans already listed
+still exist, and letting one bad poll drop them changed every key, jumped a
+history view to the newest frame and re-bought a cached loop. One case still
+rebuilds on purpose: a frame IEM ran ahead with gets a new key when RainViewer
+publishes that time, even in a view drawn wholly from IEM (a window of about a
+minute, so rare).
 
 Do not use `map:viewchange` to render a destination-view price: it fires before
 Leaflet updates its zoom. `map:viewsettled` exists for repricing radar, GOES and
@@ -245,8 +251,8 @@ Since #20 the composite is priced **per source, per tile** (`framePrice()`):
 each tile of the view (`viewTiles()`, the same count as `tilesForLayer()`)
 costs RainViewer's ceiling, IEM's, or both at the seam, and the saver changes
 only RainViewer's share. IEM's ceiling is per displayed tile, which is four
-requests (`IEM_COMPOSITE_TILE_BYTES`, 160 KB, above the 147.3 KB measured
-worst), and a learned `iem@comp` average is per request, so `regionalCeiling()`
+requests (`IEM_COMPOSITE_TILE_BYTES`, 192 KB: above both the worst displayed
+tile measured, 147.3 KB, and four of the worst single request, 187 KB), and a learned `iem@comp` average is per request, so `regionalCeiling()`
 multiplies it by four before the same `max()` rule. Before any metadata exists
 a quote prices every regional source as present, which is the ceiling case:
 in every tile class IEM costs at least as much as RainViewer alone.

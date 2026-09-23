@@ -223,7 +223,9 @@ everywhere else it is still RainViewer. Verified against the live service on
   per tile. The 212 child requests averaged **7.4 KB** (max 46.7 KB). Tiles are
   chunked with **no `Content-Length`**, so the meter charges a sampled average
   (`iem@comp` in `core.js`, 8 KB per request) and the pre-flight ceiling is
-  `IEM_COMPOSITE_TILE_BYTES` = 160 KB per displayed tile. Tiles send
+  `IEM_COMPOSITE_TILE_BYTES` = 192 KB per displayed tile (the worst displayed tile
+  measured was 147.3 KB, but four children at the worst request, 46.7 KB, is
+  187 KB). Tiles send
   `Cache-Control: public, max-age=300`.
 - **Accuracy, measured 2026-09-23**, repeating the RainViewer comparison below:
   six active-weather tiles (1.5 M pixels, 16:00Z), decoded to dBZ through the
@@ -247,7 +249,10 @@ everywhere else it is still RainViewer. Verified against the live service on
 - **Data cost of the listing.** It is fetched with RainViewer's metadata on
   open, refresh and poll, but only when some tile of the current view is in
   IEM's coverage; a view of Europe never pays for it. Panning into the US then
-  says IEM's imagery arrives with the next update.
+  says IEM's imagery arrives with the next update. A skipped or failed listing
+  keeps the scans the last good one named (they still exist), so frames and
+  their cached layers are not re-bought; only newer frames stay RainViewer's
+  until a listing names them, and the about-text says so.
 
 **NASA GIBS / GOES overlay**
 - `goes.js` is independent of radar and opt-in. A replacement is attached at
