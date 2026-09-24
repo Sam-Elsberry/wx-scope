@@ -74,7 +74,8 @@ a site product" is no longer the same question as "still the same product".
   age, clock, colour key, storm-motion click times — reads
   `compositeOnScreen()`, which applies the same per-tile rule
   (`tileSources()`) the tiles were drawn by. So a straddling view names both
-  sources with their own times and shows both keys; a view wholly outside the
+  sources with their own times (both are painted in one scheme, so there is
+  one key); a view wholly outside the
   US prints RainViewer's time even on a frame IEM ran ahead with; the age is
   the oldest part's. Never print one source's time under the other's imagery,
   and re-describe on `map:viewsettled`, because a pan can change which sources

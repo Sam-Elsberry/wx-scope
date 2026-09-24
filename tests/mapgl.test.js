@@ -201,7 +201,7 @@ function fetch(url, opts) {
 }
 
 let createImageBitmapImpl = () => Promise.resolve({ wxBitmap: true });
-function createImageBitmap(blob) { return createImageBitmapImpl(blob); }
+function createImageBitmap(blob, opts) { return createImageBitmapImpl(blob, opts); }
 
 class FakeBlob {
   constructor(parts) { this.parts = parts; }
@@ -216,11 +216,14 @@ class FakeCanvas {
   }
   getContext() {
     const ops = this.ops;
+    const self = this;
     return {
+      getImageData(x, y, w, h) { ops.push(['get', w, h]); return { data: new Uint8ClampedArray(w * h * 4).fill(7) }; },
+      putImageData(img) { self.put = Array.from(img.data.slice(0, 4)); ops.push(['put']); },
       save() { ops.push(['save']); }, restore() { ops.push(['restore']); },
       beginPath() { ops.push(['beginPath']); }, clip() { ops.push(['clip']); },
       rect(x, y, w, h) { ops.push(['rect', x, y, w, h]); },
-      drawImage(img, x, y, w, h) { ops.push(['draw', img.src, x, y, w, h]); }
+      drawImage(img, x, y, w, h) { ops.push(['draw', img instanceof FakeCanvas ? 'canvas' : img.src, x, y, w, h]); }
     };
   }
 }
@@ -714,8 +717,48 @@ let map2, gl2, tilesLayerId, satLayerId;
   createImageBitmapImpl = () => Promise.resolve({ ok: true });
 }
 
+/* ---------------------------------------------------------------------- *
+ * 13. a part's pixels are rewritten before it is drawn (#20 repaint)
+ * ---------------------------------------------------------------------- */
+{
+  let seen = null, fail = false;
+  const decodeOpts = [];
+  const repainted = L.tileLayer(() => ({
+    size: 256,
+    parts: [{ url: 'https://rv.test/r.png', x: 0, y: 0, w: 256, h: 256,
+      transform(data) { if (fail) throw new Error('unknown palette'); seen = data.length; data[0] = 42; } }]
+  }), { maxNativeZoom: 6 });
+  repainted.addTo(map2);
+  const id = gl2._layerOrder.find(l => gl2.getSource(l) && gl2.getSource(l).maxzoom === 6);
+  const events = [];
+  repainted.on('tileload', () => events.push('tileload'));
+  repainted.on('tileerror', () => events.push('tileerror'));
+  createImageBitmapImpl = (src, opts) => {
+    if (!(src instanceof FakeCanvas)) decodeOpts.push(opts);
+    return Promise.resolve(src instanceof FakeCanvas ? { composedFrom: src } : { src: 'bitmap', width: 256, height: 256, close() { this.closed = true; } });
+  };
+  const beforeCanvases = canvases.length;
+  await protocolFn({ url: 'wxtile://' + id + '/6/1/1' }, new AbortController());
+  await tick();
+  eq(seen, 256 * 256 * 4, 'the transform was not handed the part\'s full RGBA pixels');
+  deepEq(decodeOpts[0], { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
+    'a repainted part was decoded with premultiplication or colour conversion');
+  const scratch = canvases[beforeCanvases];
+  deepEq(scratch.put.slice(0, 1), [42], 'the rewritten pixels were not put back');
+  const composite = canvases[canvases.length - 1];
+  deepEq(composite.ops.filter(op => op[0] === 'draw').map(op => op[1]), ['canvas'],
+    'the composite drew the original bitmap, not the repainted pixels');
+  deepEq(events, ['tileload']);
+  fail = true;
+  events.length = 0;
+  await protocolFn({ url: 'wxtile://' + id + '/6/1/2' }, new AbortController());
+  await tick();
+  deepEq(events, ['tileerror'], 'a transform that rejected the pixels did not fail the tile');
+  createImageBitmapImpl = () => Promise.resolve({ ok: true });
+}
+
 console.log('PASS mapgl.js (' + asserted + ' assertions): ZOOM_OFFSET, tile-layer panes, wxtile:// protocol '
-  + 'fetch/charge/events, §5.10 hold gate, resize-vs-move filtering, polygons, geoJSON bounds, and composed tiles');
+  + 'fetch/charge/events, §5.10 hold gate, resize-vs-move filtering, polygons, geoJSON bounds, and composed and repainted tiles');
 
 }
 

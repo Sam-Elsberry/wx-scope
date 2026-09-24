@@ -325,17 +325,26 @@ function harness(opts) {
         'an IEM tile is not the timestamped layer one zoom deeper: ' + p.url);
       assert.ok(!/nexrad-n0q-900913/.test(p.url), 'the lagging time-offset layer was used');
       assert.strictEqual(p.clip, undefined);
+      assert.strictEqual(typeof p.transform, 'function', 'an IEM part is not repainted (cutoff)');
     }
     assert.ok(plan.parts.some(p => p.url.endsWith('/8/' + (2 * inK.x) + '/' + (2 * inK.y) + '.png')));
     const outK = tileAt(51.5, -0.1, 7);
-    assert.strictEqual(t.compositeTilePlan('https://tilecache.rainviewer.com', 512, frame, outK.z, outK.x, outK.y),
+    // Outside: RainViewer's own URL, untouched, as one part repainted into
+    // the composite's colours, at the size it was requested.
+    const out = t.compositeTilePlan('https://tilecache.rainviewer.com', 512, frame, outK.z, outK.x, outK.y);
+    assert.strictEqual(out.parts.length, 1);
+    assert.strictEqual(out.parts[0].url,
       'https://tilecache.rainviewer.com' + frame.path + '/512/7/' + outK.x + '/' + outK.y + '/2/1_1.png',
       'an outside tile is not the plain RainViewer URL');
-    assert.match(t.compositeTilePlan('https://tilecache.rainviewer.com', 256, frame, outK.z, outK.x, outK.y), /\/256\/7\//,
-      'the data saver no longer reaches RainViewer tiles');
+    assert.strictEqual(out.parts[0].transform, t.repaintRainViewer, 'a RainViewer tile is not repainted');
+    assert.strictEqual(out.size, 512);
+    const saver = t.compositeTilePlan('https://tilecache.rainviewer.com', 256, frame, outK.z, outK.x, outK.y);
+    assert.match(saver.parts[0].url, /\/256\/7\//, 'the data saver no longer reaches RainViewer tiles');
+    assert.strictEqual(saver.size, 256, 'a 256px tile is scaled before it is repainted');
     const edgeK = tileAt(45, -100, 3);
     const edge = t.compositeTilePlan('https://tilecache.rainviewer.com', 512, frame, edgeK.z, edgeK.x, edgeK.y);
     assert.match(edge.parts[0].url, /rainviewer.*\/512\/3\//, 'a seam tile does not start from RainViewer');
+    assert.strictEqual(edge.parts[0].transform, t.repaintRainViewer);
     assert.strictEqual(edge.parts.length, 5);
     for (const p of edge.parts.slice(1)) {
       assert.ok(Array.isArray(p.clip) && p.clip.length, 'IEM is not clipped to its boxes on a seam tile');
@@ -343,7 +352,7 @@ function harness(opts) {
     }
     // No IEM scan at this frame time: RainViewer, even in Kansas.
     const gapFrame = t.buildCompositeFrames(meta([T0 + 1200]))[1];
-    assert.match(t.compositeTilePlan('https://tilecache.rainviewer.com', 512, gapFrame, inK.z, inK.x, inK.y), /rainviewer/);
+    assert.match(t.compositeTilePlan('https://tilecache.rainviewer.com', 512, gapFrame, inK.z, inK.x, inK.y).parts[0].url, /rainviewer/);
     // The clip is in Mercator: a box covering the tile's west half, by
     // longitude, is exactly 256px wide.
     const k = tileAt(35, -97, 7);
@@ -351,6 +360,55 @@ function harness(opts) {
     const r = t.boxRects([[w - 1, 20, (w + e) / 2, 50]], k.z, k.x, k.y, 512)[0];
     assert.ok(Math.abs(r[0]) < 1e-6 && Math.abs(r[2] - 256) < 1e-6 && Math.abs(r[3] - 512) < 1e-6, 'seam rectangle geometry: ' + r);
     console.log('PASS tile plans stitch IEM\'s timestamped children, leave RainViewer tiles alone, and clip at the seam');
+  }
+
+  /* ---- 4b. one colour scheme: the repaint ---- */
+  {
+    const min = t.compositeMinDbz;
+    // Rebuild both published tables here, independently of radar.js's copy.
+    const src = fs.readFileSync(path.join(ROOT, 'js', 'radar.js'), 'utf8');
+    const grab = name => new RegExp('const ' + name + ' = \\(([\\s\\S]*?)\\);').exec(src)[1].replace(/[\s'+]/g, '');
+    const rvTable = grab('RV_COLORS').split(',').map(e => { const [h, d] = e.split(':'); return { h, d: Number(d) }; });
+    const pal = grab('IEM_N0Q_PALETTE');
+    assert.strictEqual(pal.length, 256 * 6, 'the IEM palette is not 256 colours');
+    assert.strictEqual(rvTable.length, 162, 'RainViewer\'s table is not its 162 drawn colours');
+    const iemColor = dbz => pal.substr(Math.round((dbz + 32) * 2) * 6, 6);
+    const px = list => new Uint8ClampedArray([].concat(...list));
+    const hexOf = (d, i) => Array.from(d.slice(i * 4, i * 4 + 4)).map(v => v.toString(16).padStart(2, '0')).join('');
+    const rgba = h => [0, 2, 4, 6].map(i => parseInt(h.substr(i, 2), 16));
+    // Every RainViewer colour becomes IEM's colour for its dBZ, or nothing
+    // below the cutoff; transparent stays transparent.
+    const data = px(rvTable.map(e => rgba(e.h)).concat([[0, 0, 0, 0]]));
+    t.repaintRainViewer(data);
+    rvTable.forEach((e, i) => {
+      const want = e.d >= min ? iemColor(e.d) + 'ff' : '00000000';
+      assert.strictEqual(hexOf(data, i), want, 'RainViewer ' + e.h + ' (' + e.d + ' dBZ) was not repainted as IEM\'s ' + e.d + ' dBZ');
+    });
+    assert.strictEqual(hexOf(data, rvTable.length), '00000000');
+    // Snow shares the scheme: RainViewer's snow at 30 dBZ is IEM's 30 dBZ.
+    const snow30 = rvTable.filter(e => e.d === 30);
+    assert.strictEqual(snow30.length, 2, 'rain and snow both carry a 30 dBZ colour');
+    // A semi-transparent colour read back a step off (premultiplied canvas
+    // round trip) still decodes, by its exact alpha.
+    const tan12 = rvTable.find(e => e.d === 12);
+    const off = rgba(tan12.h); off[0] -= 2; off[2] += 1;
+    const d2 = px([off]);
+    t.repaintRainViewer(d2);
+    assert.strictEqual(hexOf(d2, 0), iemColor(12) + 'ff', 'a premultiplication-rounded pixel was not recognised');
+    // IEM's own colours are kept above the cutoff and cleared below it.
+    const d3 = px([rgba(iemColor(45) + 'ff'), rgba(iemColor(5) + 'ff'), rgba(iemColor(min) + 'ff')]);
+    t.repaintIem(d3);
+    assert.strictEqual(hexOf(d3, 0), iemColor(45) + 'ff');
+    assert.strictEqual(hexOf(d3, 1), '00000000', 'IEM below the cutoff was drawn');
+    assert.strictEqual(hexOf(d3, 2), iemColor(min) + 'ff');
+    // A palette the tables do not know fails the tile rather than guessing.
+    const alien = px(Array.from({ length: 100 }, () => [1, 2, 3, 255]));
+    assert.throws(() => t.repaintRainViewer(alien), /unrecognised colour scheme/);
+    // The key is that same ramp from the cutoff: its first stop is IEM's
+    // colour at the cutoff.
+    assert.strictEqual(t.legends.refl.stops[0], '#' + iemColor(min) + ' 0%');
+    assert.strictEqual(t.legends.refl.ticks[0], String(min));
+    console.log('PASS both sources are repainted into one colour scheme from ' + min + ' dBZ, exactly, or the tile fails');
   }
 
   /* ---- 5. the running module names what is on screen ---- */
@@ -375,8 +433,7 @@ function harness(opts) {
     assert.match(h.text('frameReadoutKey'), /^valid$/);
     assert.doesNotMatch(h.text('frameAge'), /unverified/, 'IEM\'s stated clock was not used');
     assert.match(h.text('radarMapStatus'), /IEM valid T/);
-    assert.match(h.text('legendTitle'), /IEM/);
-    assert.strictEqual(h.elements.get('legendExtra').hidden, true, 'a one-source view showed two keys');
+    assert.strictEqual(h.text('legendTitle'), 'composite reflectivity \u00b7 dBZ');
     assert.match(h.text('layerAbout'), /IEM's mosaic of the NWS NEXRAD network/);
     // Storm motion: a click inside the US is timed by IEM's valid time.
     h.elements.get('motionBtn').onclick();
@@ -388,16 +445,15 @@ function harness(opts) {
     const on = h.WX.test.compositeOnScreen();
     assert.ok(on.rv && on.regional.length === 1, 'the border view is not both sources');
     assert.match(h.text('captionText'), /US valid T\d+ \(IEM\).*elsewhere generation T\d+ \(RainViewer\)/, h.text('captionText'));
-    assert.strictEqual(h.elements.get('legendExtra').hidden, false, 'the seam view shows only one key');
-    assert.match(h.text('legendTitle2'), /RainViewer/);
+    // One colour scheme: the seam view has the same single key.
+    assert.strictEqual(h.text('legendTitle'), 'composite reflectivity \u00b7 dBZ');
     assert.match(h.text('frameAge'), /unverified/, 'RainViewer\'s part was dated by IEM\'s clock');
     assert.match(h.text('frameReadoutKey'), /^generation$/);
 
     // And out of the US entirely: RainViewer alone, as before #20.
     h.moveTo({ lat: 51.5, lng: -0.1 }, 7);
     assert.match(h.text('captionText'), /^composite generation · T\d+$/);
-    assert.match(h.text('legendTitle'), /RainViewer/);
-    assert.strictEqual(h.elements.get('legendExtra').hidden, true);
+    assert.strictEqual(h.text('legendTitle'), 'composite reflectivity \u00b7 dBZ');
     assert.match(h.text('layerAbout'), /Source: RainViewer\./);
     console.log('PASS caption, readout, clock and key follow the source on screen across a US, seam and non-US view');
   }

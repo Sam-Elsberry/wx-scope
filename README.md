@@ -240,8 +240,10 @@ the contiguous US it is **IEM's mosaic of the NWS NEXRAD network**, labelled
 with its *valid* time and dated by IEM's own clock (so its age is verified);
 everywhere else, and in Alaska, Hawaii and Puerto Rico, it is **RainViewer's**,
 labelled with its *generation* time. When the map crosses the edge of IEM's
-coverage you see a clear seam: each side keeps its own colours, the key shows
-both scales, and the caption names each source with its own time. IEM's
+coverage you see a seam where the two sources' data differ, but not their
+colours: both are drawn in the same NWS-style green-yellow-red scheme (the app
+repaints RainViewer's tiles in your browser, at no data cost), with one key
+from 10 dBZ up, and the caption names each source with its own time. IEM's
 coverage stops short of the Canadian and Mexican borders wherever NEXRAD cannot
 see, so rain from those countries' radars is never blanked. Native tiles stop
 at zoom 7, so close-in views are upscaled and look soft.

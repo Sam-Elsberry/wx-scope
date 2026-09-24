@@ -381,9 +381,12 @@
      which fetches every part, draws each into a size x size canvas at its
      rectangle (in order, so later parts cover earlier ones) and hands MapLibre
      the result as one tile. `clip`, when present, is a list of [x, y, w, h]
-     rectangles the part is confined to. radar.js uses it to stitch IEM's
-     composite from its four child tiles and to draw the seam where a tile
-     straddles IEM's coverage. Every part is charged to the meter as its own
+     rectangles the part is confined to, and `transform`, when present, is
+     handed the part's decoded RGBA pixels (a Uint8ClampedArray) to rewrite in
+     place before it is drawn; throwing fails the tile. radar.js uses these to
+     stitch IEM's composite from its four child tiles, to draw the seam where
+     a tile straddles IEM's coverage, and to repaint both sources in one colour
+     scheme. Every part is charged to the meter as its own
      request, and the tile is one outcome: if any part fails, the whole tile is
      a `tileerror`, never a half-drawn picture. */
   function TileLayer(url, options) {
@@ -546,7 +549,12 @@
       const size = plan.size || 512;
       const settled = await Promise.allSettled(plan.parts.map(async part => {
         const bytes = await this._fetchBytes(part.url, signal);
-        return createImageBitmap(new Blob([bytes]));
+        // Pixels that will be read back must arrive as published: no colour
+        // management, no premultiplication in the decode.
+        const bitmap = await (part.transform
+          ? createImageBitmap(new Blob([bytes]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+          : createImageBitmap(new Blob([bytes])));
+        return part.transform ? transformed(bitmap, part.transform) : bitmap;
       }));
       // Decoded parts are GPU-backed; release them once drawn or abandoned.
       const release = () => settled.forEach(r => {
@@ -612,11 +620,28 @@
     }
   });
 
-  function makeCanvas(size) {
-    if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(size, size);
+  // Decoded pixels, rewritten by `fn`, as a drawable canvas the same size.
+  function transformed(bitmap, fn) {
+    try {
+      const w = bitmap.width, h = bitmap.height;
+      const c = makeCanvas(w, h);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0);
+      const img = ctx.getImageData(0, 0, w, h);
+      fn(img.data);
+      ctx.putImageData(img, 0, 0);
+      return c;
+    } finally {
+      if (typeof bitmap.close === 'function') bitmap.close();
+    }
+  }
+
+  function makeCanvas(size, height) {
+    const h = height == null ? size : height;
+    if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(size, h);
     const c = document.createElement('canvas');
     c.width = size;
-    c.height = size;
+    c.height = h;
     return c;
   }
 

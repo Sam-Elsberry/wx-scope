@@ -92,11 +92,18 @@ Every one of these cost real debugging time. None is obvious from the docs.
   byte-identical tiles, and every colour in 16 live z6 tiles matched the
   "Universal Blue" column of RainViewer's published table
   (`rainviewer.com/files/rainviewer_api_colors_table.csv`, rain section)
-  exactly. Only the `{smooth}_{snow}` segment changes the image. So the
-  composite can never be shown in the green-yellow-red NWS ramp that most
-  radar apps use; that is the main reason it "looks different". The colour key
-  in `radar.js` is built from that table: translucent tan below 15 dBZ, blues
-  15–34, yellow–orange 35–44, reds 45–54, pink 55–64, white from 65.
+  exactly. Only the `{smooth}_{snow}` segment changes the image. RainViewer
+  will never *serve* the green-yellow-red NWS ramp most radar apps use, which
+  is why it used to "look different". **Since #20 the app repaints it** in the
+  browser (see the IEM composite section): the table decodes every pixel back
+  to dBZ exactly, smoothed (`1_1`) tiles included — rechecked 2026-09-24 over
+  ~214,000 pixels of four active-weather 512px tiles, no misses. The table has
+  a rain section and a snow section (the app requests snow colouring); both
+  map to dBZ, no colour is shared between them, and two colours cover runs
+  (white for 65–74 dBZ, one colour from 75), which read as their run's lowest
+  dBZ. RainViewer's own ramp was translucent tan below 15 dBZ, blues 15–34,
+  yellow–orange 35–44, reds 45–54, pink 55–64, white from 65; its 10–14 dBZ
+  (and all snow below 10) colours are semi-transparent.
 - **Accuracy against NWS, measured 2026-09-23.** The 15:50Z frame (16 z6 tiles,
   Southeast US, unsmoothed) was decoded to dBZ through that table and compared
   with IEM's `USCOMP/n0q_0.png` national mosaic for the same valid time
@@ -106,7 +113,8 @@ Every one of these cost real debugging time. None is obvious from the docs.
   mean, −2.5 against the max; 78–83 % within 5 dBZ). No position offset.
   The disagreement is in small cores ≥ 50 dBZ (IoU 0.22–0.30), which is what
   a z7-capped, smoothed composite does to them. Things that differ from other
-  apps by design, not error: the tan wash below 15 dBZ (most apps hide it),
+  apps by design, not error: the tan wash below 15 dBZ (most apps hide it;
+  since #20 the composite shows nothing below 10 dBZ and repaints the rest),
   smoothing on (`1_1`), and imagery stretched past z7.
 - Frame path ids are opaque hexadecimal strings now (historically decimal).
   `compositeData()` deliberately allows only `/vN/radar/[0-9a-f]+`; do not
@@ -203,7 +211,7 @@ everywhere else it is still RainViewer. Verified against the live service on
   box to a rectangle): wholly inside the union of boxes → IEM alone; outside →
   RainViewer's URL, untouched; straddling → RainViewer underneath and IEM
   clipped to the boxes on top, composed in `js/mapgl.js`. The seam is the box
-  edge at every zoom, each side keeps its own colour key (both keys show), and
+  edge at every zoom, both sides are drawn in one colour scheme (below), and
   the caption and status strip name each source with its own time.
 - **Alaska, Hawaii and Puerto Rico stay RainViewer's.** `AKCOMP`, `HICOMP`,
   `PRCOMP` (and `GUCOMP`) publish `n0q_0.json` and their areas render in the
@@ -237,10 +245,26 @@ everywhere else it is still RainViewer. Verified against the live service on
   IoU 0.75 / 0.60 / 0.27, median +0.8, 80% within 5 dBZ. IEM's own 256px tile
   alone: IoU 0.79–0.89. (IEM *is* the NWS mosaic, so this mostly checks the
   tile rendering, position and palette.)
-- **Colours.** N0Q uses IEM's own ramp, the same as its single-site `N0B`
-  (grey-blue below 10, blues to 18, greens 22–35, yellow 40, orange to 49.5,
-  red 50–59, white-pink-magenta 59.5–69, purple, cyan from 74.5). The key
-  `LEGENDS.reflIem` places its stops at the palette's own jumps (0–80 dBZ).
+- **One colour scheme for both sources.** N0Q uses IEM's own ramp, the same
+  as its single-site `N0B` (grey-blue below 10, blues to 18, greens 22–35,
+  yellow 40, orange to 49.5, red 50–59, white-pink-magenta 59.5–69, purple,
+  cyan from 74.5): the NWS-style scheme. Neither provider lets you pick a
+  palette, but both publish theirs exactly, so every composite tile is
+  repainted in the browser as it arrives (`repaint()` in `radar.js`, via a
+  per-part `transform` in `mapgl.js`'s composer): a RainViewer pixel is
+  decoded to dBZ and drawn in IEM's colour for that dBZ, an IEM pixel keeps its
+  colour, and both are cleared below `COMPOSITE_MIN_DBZ` (10), because
+  RainViewer draws from −10 dBZ and IEM from about −20 and the seam would show
+  the difference. No bytes change. Two traps: decode with
+  `premultiplyAlpha: 'none', colorSpaceConversion: 'none'`, and expect
+  semi-transparent RainViewer pixels to come back from the (premultiplied)
+  canvas a step off in RGB — their alpha is exact and distinct within each
+  section, so they are matched on alpha, then nearest colour. A tile with more
+  than 0.1% unrecognised pixels fails as a tile (a changed palette must read
+  as degraded imagery). Checked live 2026-09-24 in Chromium: US, seam and
+  Europe views, no failed tiles. The tables are built by
+  `scripts/radar-palettes.py`; the key (`LEGENDS.refl`, 10–80 dBZ) places its
+  stops at the palette's jumps.
 - **Terms and CSP.** IEM's disclaimer: "The materials found on this website
   are in the public domain and may be used freely by anyone for any lawful
   purpose. Attributing the Iowa Environmental Mesonet of Iowa State University

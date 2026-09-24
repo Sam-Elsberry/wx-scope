@@ -254,13 +254,73 @@
   // children at the worst single request measured (46.7 KB) is 187 KB.
   const IEM_COMPOSITE_TILE_BYTES = 192 * 1024;
   const IEM_COMPOSITE_SOURCE = 'iem@comp';
+
+  /* ---------- one colour scheme for the whole composite (#20) ----------
+     IEM and RainViewer draw different ramps and neither lets you choose:
+     RainViewer's free API ignores its colour parameter and IEM has one
+     palette. Both are published exactly, though, and every pixel of live
+     tiles matched them (2026-09-23: six IEM tiles, and four RainViewer 512px
+     tiles smoothed and unsmoothed, ~214,000 pixels, no misses). So each
+     composite tile is repainted as it arrives: a RainViewer pixel is decoded
+     to dBZ through RainViewer's table and drawn in IEM's ramp, the NWS-style
+     green-yellow-red one most radar apps use; an IEM pixel keeps its colour.
+     Below COMPOSITE_MIN_DBZ both are cleared, because the two sources draw
+     different amounts of drizzle and clutter (RainViewer from -10 dBZ in a
+     tan wash, IEM from about -20 in grey-blue) and the seam would show it.
+     No bytes change; the key is one ramp. Tables built by
+     scripts/radar-palettes.py from RainViewer's colour table ("Universal
+     Blue", rain and snow) and the palette embedded in IEM's USCOMP n0q PNG. */
+  const COMPOSITE_MIN_DBZ = 10;
+  // "rrggbbaa:dBZ", rain then snow. A colour repeated over a run (white from
+  // 65, one colour from 75) reads as the lowest dBZ of its run.
+  const RV_COLORS = (
+    '63615914:-10,66635a19:-9,69665c1e:-8,6c685d24:-7,6f6b5f29:-6,726e612e:-5,75706234:-4,78736439:-3' +
+    ',7c75653e:-2,7f786744:-1,827b6949:0,857d6a4e:1,88806c54:2,8b826d59:3,8e856f5e:4,92887164:5,9e937' +
+    '56e:6,aa9e7978:7,b6a97e82:8,c2b4828c:9,cec08796:10,d2c48ba0:11,d6c88faa:12,dacc93b4:13,ded097be:' +
+    '14,88ddeeff:15,6cd1ebff:16,51c5e8ff:17,36bae5ff:18,1baee2ff:19,00a3e0ff:20,009ad5ff:21,0091caff:' +
+    '22,0088bfff:23,007fb4ff:24,0077aaff:25,0070a3ff:26,00699cff:27,006295ff:28,005b8eff:29,005588ff:' +
+    '30,005180ff:31,004e78ff:32,004a70ff:33,004768ff:34,ffee00ff:35,ffe000ff:36,ffd200ff:37,ffc500ff:' +
+    '38,ffb700ff:39,ffaa00ff:40,ff9f00ff:41,ff9500ff:42,ff8b00ff:43,ff8100ff:44,ff4400ff:45,f23600ff:' +
+    '46,e62800ff:47,d91b00ff:48,cd0d00ff:49,c10000ff:50,a80000ff:51,8f0000ff:52,760000ff:53,5d0000ff:' +
+    '54,ffaaffff:55,ff9fffff:56,ff95ffff:57,ff8bffff:58,ff81ffff:59,ff77ffff:60,ff6cffff:61,ff62ffff:' +
+    '62,ff58ffff:63,ff4effff:64,ffffffff:65,00ff00ff:75,ceffff0c:-9,cdffff19:-8,ccffff26:-7,cbffff33:' +
+    '-6,cbffff3f:-5,caffff4c:-4,c9ffff59:-3,c8ffff66:-2,c7ffff72:-1,c7ffff7f:0,c6ffff8c:1,c5ffff99:2,' +
+    'c4ffffa5:3,c3ffffb2:4,c3ffffbf:5,c2ffffcc:6,c1ffffd8:7,c0ffffe5:8,bffffff2:9,bfffffff:10,b8f8fff' +
+    'f:11,b2f2ffff:12,abebffff:13,a5e5ffff:14,9fdfffff:15,98d8ffff:16,92d2ffff:17,8bcbffff:18,85c5fff' +
+    'f:19,7fbfffff:20,78b8ffff:21,72b2ffff:22,6babffff:23,65a5ffff:24,5f9fffff:25,5b9bffff:26,5898fff' +
+    'f:27,5595ffff:28,5292ffff:29,4f8fffff:30,4b8bffff:31,4888ffff:32,4585ffff:33,4282ffff:34,3f7ffff' +
+    'f:35,3b7bffff:36,3878ffff:37,3575ffff:38,3272ffff:39,2f6fffff:40,2b6bffff:41,2868ffff:42,2565fff' +
+    'f:43,2262ffff:44,1f5fffff:45,1b5bffff:46,1858ffff:47,1555ffff:48,1252ffff:49,0f4fffff:50,0c4bfff' +
+    'f:51,0948ffff:52,0645ffff:53,0242ffff:54,003fffff:55,003bffff:56,0038ffff:57,0035ffff:58,0032fff' +
+    'f:59,002fffff:60,002bffff:61,0028ffff:62,0025ffff:63,0022ffff:64,001fffff:65,001bffff:66,0018fff' +
+    'f:67,0015ffff:68,0012ffff:69,000fffff:70,000cffff:71,0009ffff:72,0006ffff:73,0002ffff:74,0000fff' +
+    'f:75'
+  );
+  // IEM N0Q palette, 256 x rrggbb; index i is i / 2 - 32 dBZ, 0 is no data.
+  const IEM_N0Q_PALETTE = (
+    '00000085718f85728f86738d87758b87768b887789897987897a878a7b858b7d848b7e848c7f828d81808d82808e837e' +
+    '8f847c8f857c90877b918879918979928b77938d759691539894579b975b9d9a60a09d64a3a068a5a36da8a671aaa976' +
+    'adac7ab0af7eb2b283b7b88cbabb90bdbe94bfc199c2c49dc4c7a2c7caa6cacdaaccd0afd2d4b4cfd2b4c9ccb4c6c9b4' +
+    'c3c7b4c0c4b4bdc1b4b9beb4b6bbb4b3b9b4b0b6b4adb3b4aab0b4a4abb4a0a8b49da5b49aa2b497a0b4949db4919ab4' +
+    '949bb59098b48c95b38892b2808cb07c89af7886ae7483ac7080ab6c7daa6779a96376a85f73a75b70a6576da44f67a2' +
+    '4b64a14761a0435e9f415b9e4361a24568a6486faa4a76ae4d7db24f84b6518bbb5699c3599fc75ba6cb5eadcf60b4d4' +
+    '62bbd865c2dc67c9e06ad0e46fd6e868d6d759d6b352d6a24bd69043d67e3cd66d35d65b11d51811d11710cd1710c816' +
+    '10c4160fbc150fb7140eb3140eaf130eab130da6120da2120d9e110c99110c95100c91100b880f0b840e0a800e0a7c0d' +
+    '0a770d09730c096f0c096b0b08660b08620a095e09327308467d085b88076f9207849d0698a806adb205c1bd05d6c704' +
+    'ead204ffe200ffd800ffd300ffce00ffc900ffc400ffc000ffbb00ffb600ffb100ffac00ffa700ffa200ff9900ff9400' +
+    'ff8f00ff8a00ff8500ff8000ff0000f80000f10000ea0000e30000d50000cd0000c60000bf0000b80000b10000aa0000' +
+    'a300009b00009400008d00007f0000780000710000fffffffff5ffffeaffffdfffffd4ffffc9ffffbeffffb3ffff9dff' +
+    'ff92ffff75fffc6bfdf960faf656f7f34bf4f040f1ed36efea2bece720e9e10be3b200ffac00fca400f79b00f49300ef' +
+    '8800ea8300e87900e27200dd6900db05ecf005ebf005eaf005dde005dce005dbe005cdd005ccd004bdc004bcc004bbc0' +
+    '04aeb004adb0049ea0049da0049ca0038e90038d90038c90037e80037d80036f70036e70036d70025f60025e60024f50' +
+    '024e50024d50023f40023e40023d40013030012f30012020011f20011e203a67b53a66b53a65b53a64b53a63b53a62b5'
+  );
   const REGIONAL_SOURCES = [{
     id: 'iem',
     label: 'IEM',
     title: 'IEM NWS NEXRAD composite (US)',
     region: 'US',
     readout: 'valid',
-    legend: 'reflIem',
     boxes: IEM_COVERAGE,
     sourceKey: IEM_COMPOSITE_SOURCE,
     tileBytes: IEM_COMPOSITE_TILE_BYTES,
@@ -269,6 +329,8 @@
         '&product=N0Q&start=' + isoMinute(startS) + '&end=' + isoMinute(endS);
     },
     parse: iemListing,
+    // Its own palette is the composite's scheme; only the cutoff applies.
+    repaint: data => repaintIem(data),
     // IEM tiles are 256px. RainViewer's are requested at 512px for sharpness,
     // so one displayed IEM tile is its four children one zoom deeper, drawn
     // into a 512px canvas: the same detail at the same size. IEM's grid is
@@ -742,15 +804,17 @@
     }).join('');
     let text;
     if (on.regional.length && on.rv) {
-      text = iemText + ' Outside that coverage it is ' + rvText + ' The seam is the coverage edge: each ' +
-        'source keeps its own colour key, and the caption names each source\'s own time.';
+      text = iemText + ' Outside that coverage it is ' + rvText + ' The seam is the coverage edge. Both ' +
+        'sources are drawn in one colour scheme, so what still differs across it is the data, and the ' +
+        'caption names each source\'s own time.';
     } else if (on.regional.length) {
       text = iemText;
     } else {
       text = rvText;
       if (on.frame.rvTime !== on.frame.time) text += ' This frame\'s newer US imagery is outside the view.';
     }
-    return text + failures + ' Native tiles stop at zoom 7, so tighter views are upscaled and look ' +
+    return text + failures + ' Both sources are drawn in the same NWS-style colours from ' + COMPOSITE_MIN_DBZ +
+      ' dBZ up; weaker returns (mostly drizzle, clutter and virga) are not shown.' + ' Native tiles stop at zoom 7, so tighter views are upscaled and look ' +
       'soft — the SITE product is the sharp one at close range. Frames stay loaded once you have seen them, ' +
       'so a second pass of the loop is free — but moving the map discards them, because tiles for the old ' +
       'view are no use for the new one. Source: ' +
@@ -838,20 +902,106 @@
     return { rv: rv, regional: regional };
   }
 
+  /* The repaint (see COMPOSITE_MIN_DBZ). Pixels are compared as 32-bit words
+     read through the same Uint32Array view the canvas buffer is read with, so
+     byte order never matters. RainViewer's 10-14 dBZ colours are
+     semi-transparent, and a canvas stores colour premultiplied by alpha, so
+     their RGB can come back a step or two off; alpha survives exactly and is
+     distinct within each of RainViewer's two sections, so an inexact pixel is
+     matched on its alpha and then the nearest colour, within the rounding
+     that alpha allows. Anything still unknown is cleared, and a tile with
+     more than RECOLOR_MAX_UNKNOWN of them fails as a tile: a provider that
+     changed its palette must read as degraded imagery, never as a quietly
+     wrong key. */
+  const RECOLOR_MAX_UNKNOWN = 0.001;
+  function packRGBA(r, g, b, a) { return new Uint32Array(new Uint8Array([r, g, b, a]).buffer)[0]; }
+  let paint = null;
+  function compositePaint() {
+    if (paint) return paint;
+    const hex = (h, i) => parseInt(h.substr(i, 2), 16);
+    const ramp = dbz => {
+      if (!(dbz >= COMPOSITE_MIN_DBZ)) return 0;
+      const i = Math.max(1, Math.min(255, Math.round((dbz + 32) * 2)));
+      const h = IEM_N0Q_PALETTE.substr(i * 6, 6);
+      return packRGBA(hex(h, 0), hex(h, 2), hex(h, 4), 255);
+    };
+    const rv = new Map(), rvByAlpha = new Map();
+    for (const entry of RV_COLORS.split(',')) {
+      const parts = entry.split(':');
+      const h = parts[0];
+      const r = hex(h, 0), g = hex(h, 2), b = hex(h, 4), a = hex(h, 6);
+      const out = ramp(Number(parts[1]));
+      rv.set(packRGBA(r, g, b, a), out);
+      if (a < 255) {
+        if (!rvByAlpha.has(a)) rvByAlpha.set(a, []);
+        rvByAlpha.get(a).push({ r: r, g: g, b: b, out: out });
+      }
+    }
+    const iem = new Map();
+    for (let i = 1; i < 256; i++) {
+      const h = IEM_N0Q_PALETTE.substr(i * 6, 6);
+      const key = packRGBA(hex(h, 0), hex(h, 2), hex(h, 4), 255);
+      if (!iem.has(key)) iem.set(key, ramp(i / 2 - 32));
+    }
+    paint = { rv: rv, rvByAlpha: rvByAlpha, iem: iem };
+    return paint;
+  }
+
+  function repaint(data, lut, byAlpha) {
+    const px = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
+    let drawn = 0, unknown = 0;
+    for (let i = 0; i < px.length; i++) {
+      const a = data[i * 4 + 3];
+      if (a === 0) continue;
+      drawn++;
+      let out = lut.get(px[i]);
+      if (out === undefined && byAlpha && a < 255) {
+        const list = byAlpha.get(a);
+        const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+        let best = null, bestD = Infinity;
+        for (const e of list || []) {
+          const d = Math.max(Math.abs(r - e.r), Math.abs(g - e.g), Math.abs(b - e.b));
+          if (d < bestD) { bestD = d; best = e; }
+        }
+        if (best && bestD <= Math.ceil(255 / a) + 1) {
+          out = best.out;
+          lut.set(px[i], out);
+        }
+      }
+      if (out === undefined) { unknown++; out = 0; }
+      px[i] = out;
+    }
+    if (drawn && unknown / drawn > RECOLOR_MAX_UNKNOWN) {
+      throw new Error('composite tile in an unrecognised colour scheme (' + unknown + ' of ' + drawn + ' pixels)');
+    }
+  }
+  function repaintRainViewer(data) { const p = compositePaint(); repaint(data, p.rv, p.rvByAlpha); }
+  function repaintIem(data) { repaint(data, compositePaint().iem, null); }
+
   // `host` and `px` are bound when the frame's layer is built, like the
   // template string they replace: a layer never changes what it asks for.
   function rvTileUrl(host, px, frame, z, x, y) {
     return host + frame.path + '/' + px + '/' + z + '/' + x + '/' + y + '/2/1_1.png';
   }
 
+  // Every composite tile is a plan, even a plain RainViewer one, because
+  // every pixel is repainted into the one colour scheme.
   function compositeTilePlan(host, px, frame, z, x, y) {
     const use = tileSources(frame, z, x, y);
-    if (!use.regional.length) return rvTileUrl(host, px, frame, z, x, y);
+    if (!use.regional.length) {
+      return { size: px, parts: [{ url: rvTileUrl(host, px, frame, z, x, y), x: 0, y: 0, w: px, h: px,
+        transform: repaintRainViewer }] };
+    }
     const parts = [];
-    if (use.rv) parts.push({ url: rvTileUrl(host, px, frame, z, x, y), x: 0, y: 0, w: 512, h: 512 });
+    if (use.rv) {
+      parts.push({ url: rvTileUrl(host, px, frame, z, x, y), x: 0, y: 0, w: 512, h: 512,
+        transform: repaintRainViewer });
+    }
     for (const r of use.regional) {
       const clip = r.cover === 'in' ? null : boxRects(r.src.boxes, z, x, y, 512);
-      for (const p of r.src.parts(frame.time, z, x, y)) parts.push(Object.assign(p, clip ? { clip: clip } : {}));
+      for (const p of r.src.parts(frame.time, z, x, y)) {
+        parts.push(Object.assign(p, { transform: r.src.repaint }, clip ? { clip: clip } : {}));
+      }
     }
     return { size: 512, parts: parts };
   }
@@ -1566,39 +1716,27 @@
   }
 
   /* ================= colour key =================
-     The composite key is RainViewer's "Universal Blue" palette, read from the
-     table RainViewer publishes (rainviewer.com/files/rainviewer_api_colors_table.csv,
-     rain section). Every colour in live tiles matched it exactly (checked
-     2026-09-23 over 16 z6 tiles), so the stops sit at real dBZ and the ticks
-     carry numbers. The free API ignores the colour-scheme path segment: every
-     scheme id returns this palette (§6). The single-site keys are IEM's own ramps, read row by row off the
-     legends IEM publishes (GIS/legends/N0B.gif, N0S.gif) and checked against
-     the pixels of live tiles: IEM does not use the NWS standard ramp, and a key
-     that assumed it showed cyan where the map shows grey-blue. N0B is
-     positioned linearly over 0-80 dBZ, so its stops sit at real thresholds and
-     the ticks can carry numbers. */
+     The composite has one key (#20): both of its sources are repainted into
+     IEM's N0Q ramp, the NWS-style green-yellow-red one, from
+     COMPOSITE_MIN_DBZ up (see the repaint above). The stops sit exactly where
+     that palette jumps, so the ticks carry real dBZ. RainViewer states 65-74
+     dBZ as one white and 75+ as one colour, so its pixels there are drawn at
+     65 and 75. The single-site keys are IEM's own ramps, read row by row off
+     the legends IEM publishes (GIS/legends/N0B.gif, N0S.gif) and checked
+     against the pixels of live tiles: IEM does not use the NWS standard ramp,
+     and a key that assumed it showed cyan where the map shows grey-blue. N0B
+     is positioned linearly over 0-80 dBZ, so its stops sit at real thresholds
+     and the ticks can carry numbers. */
   const LEGENDS = {
-    // Positioned over 0-70 dBZ with hard edges where the palette jumps:
-    // translucent tan below 15 (drizzle, clutter and virga that most apps
-    // hide), light to dark blue 15-34, yellow to orange 35-44, red to dark red
-    // 45-54, pink 55-64, white from 65. There is no green for ordinary rain.
+    // 10-80 dBZ: blues to 18, greens 22-35, yellow at 40, orange to 49.5, red
+    // 50-59, white to magenta 59.5-69, purple, cyan from 74.5.
     refl: {
-      title: 'composite reflectivity (RainViewer) \u00b7 dBZ',
-      stops: ['#827b69 0%', '#ded097 21.43%', '#88ddee 21.43%', '#004768 50%', '#ffee00 50%', '#ff8100 64.29%', '#ff4400 64.29%', '#5d0000 78.57%', '#ffaaff 78.57%', '#ff4eff 92.86%', '#ffffff 92.86%', '#ffffff 100%'],
-      ticks: ['0', '10', '20', '30', '40', '50', '60', '70']
-    },
-    // IEM's US composite (#20): N0Q, 0.5 dBZ steps (index / 2 - 32). The
-    // ramp is IEM's own, the same one as its single-site N0B below, with the
-    // stops placed exactly where the palette embedded in USCOMP/n0q_*.png
-    // jumps. Every pixel of six live timestamped tiles decoded through that
-    // palette with no misses (2026-09-23), so this is the key to what is drawn.
-    reflIem: {
-      title: 'US composite reflectivity (IEM, NWS NEXRAD) \u00b7 dBZ',
-      stops: ['#949bb5 0%', '#415b9e 11.875%', '#6fd6e8 22.5%', '#35d65b 26.875%', '#11d518 27.5%',
-        '#08620a 43.125%', '#095e09 43.75%', '#ead204 50%', '#ffe200 50.625%', '#ff8000 61.875%',
-        '#ff0000 62.5%', '#710000 73.75%', '#ffffff 74.375%', '#e10be3 86.25%', '#b200ff 86.875%',
-        '#6900db 92.5%', '#05ecf0 93.125%', '#04aeb0 100%'],
-      ticks: ['0', '20', '40', '60', '80']
+      title: 'composite reflectivity \u00b7 dBZ',
+      stops: ['#4361a2 0%', '#6fd6e8 11.43%', '#35d65b 16.43%', '#11d518 17.14%', '#08620a 35%',
+        '#095e09 35.71%', '#ead204 42.86%', '#ffe200 43.57%', '#ff8000 56.43%', '#ff0000 57.14%',
+        '#710000 70%', '#ffffff 70.71%', '#e10be3 84.29%', '#b200ff 85%', '#6900db 91.43%',
+        '#05ecf0 92.14%', '#04aeb0 100%'],
+      ticks: ['10', '20', '30', '40', '50', '60', '70', '80']
     },
     // IEM's N0B ramp as positioned stops over 0-80 dBZ: grey-blue below 10,
     // light blue to 20, greens to 35, yellow to orange at 40-50, red to dark
@@ -1636,16 +1774,6 @@
     }
   };
 
-  // The keys for what is on screen: the composite may show IEM's ramp, the
-  // RainViewer one, or both across the coverage seam (#20).
-  function legendKeys() {
-    const on = compositeOnScreen();
-    if (!on) return [LEGENDS[P().legend] || LEGENDS.refl];
-    const keys = on.regional.map(src => LEGENDS[src.legend]);
-    if (on.rv) keys.push(LEGENDS.refl);
-    return keys.length ? keys : [LEGENDS.refl];
-  }
-
   function renderLegend() {
     const el = $('legend');
     // Keyed off the layer, not `open`: the first frame is drawn from inside
@@ -1654,9 +1782,7 @@
     const on = $('legendToggle').checked && !!activeLayer();
     el.hidden = !on;
     if (!on) return;
-    const keys = legendKeys();
-    const key = keys[0];
-    renderExtraLegend(keys[1] || null);
+    const key = LEGENDS[P().legend] || LEGENDS.refl;
     $('legendTitle').textContent = key.title;
     const scaled = !!key.stops;
     $('legendScale').hidden = !scaled;
@@ -1678,21 +1804,6 @@
     } else {
       $('legendNote').textContent = key.note;
     }
-  }
-
-  // The second ramp, when the view straddles a regional source's coverage.
-  function renderExtraLegend(key) {
-    const box = $('legendExtra');
-    if (!box) return;
-    box.hidden = !key;
-    if (!key) return;
-    $('legendTitle2').textContent = key.title;
-    $('legendScale2').style.background = 'linear-gradient(90deg,' + key.stops.join(',') + ')';
-    $('legendTicks2').replaceChildren(...key.ticks.map((t) => {
-      const span = document.createElement('span');
-      span.textContent = t;
-      return span;
-    }));
   }
 
   /* ================= caption =================
@@ -3771,6 +3882,10 @@
   WX.test.compositeOnScreen = () => compositeOnScreen();
   WX.test.shownFrame = () => shownFrame;
   WX.test.viewTiles = z => viewTiles(z);
+  WX.test.repaintRainViewer = repaintRainViewer;
+  WX.test.repaintIem = repaintIem;
+  WX.test.compositeMinDbz = COMPOSITE_MIN_DBZ;
+  WX.test.legends = LEGENDS;
   WX.test.reflTileBytes = REFL_TILE_BYTES;
   WX.test.iemCompositeTileBytes = IEM_COMPOSITE_TILE_BYTES;
   WX.test.radarPollSeconds = pollSeconds;

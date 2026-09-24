@@ -19,7 +19,8 @@ region (Canada, Europe) is meant to be a small change: add an entry to
 `REGIONAL_SOURCES` in `radar.js` with coverage boxes built on the same rule
 (`scripts/iem-coverage.py` shows how: never cover land where RainViewer has
 radars the new source lacks), a scan listing with a readable clock, a tile
-URL, measured byte figures and a colour key; the tile plan, pricing, captions
+URL, measured byte figures and a published palette the composite repaint can
+decode to dBZ; the tile plan, pricing, captions
 and clock follow from the list. CARTO was replaced by keyless OpenFreeMap. Any
 future commercial/high-volume distribution must re-check the affected
 weather-provider terms.
