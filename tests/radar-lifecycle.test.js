@@ -714,6 +714,27 @@ async function openSatellite(h, epoch, product) {
     assert.doesNotMatch(h.elements.get('layerAbout').textContent, /could not reach/i);
   }
 
+  /* #53 — closing radar drops the unconfirmed flag; a later composite reopen is clean. */
+  {
+    const h = harness();
+    await openSite(h, now - 300);
+    h.setFetcher(() => Promise.reject(new Error('network down')));
+    assert.strictEqual(await h.poll(), false, 'site outage did not report failure');
+    assert.match(h.WX.radar.summary(), /UNCONFIRMED/);
+    h.WX.radar.closeRadar();
+    assert.strictEqual(h.WX.radar.open, false);
+    await h.WX.radar.setProduct('refl');
+    h.setFetcher(() => composite([now - 600, now - 300]));
+    const reopening = h.WX.radar.openRadar();
+    await until(() => h.tileLayers.length === 2, 'composite tile layer was not created on reopen');
+    h.settle(h.tileLayers[1], 2, 0);
+    await reopening;
+    assert.strictEqual(h.WX.radar.open, true);
+    assert.doesNotMatch(h.WX.radar.summary(), /UNCONFIRMED|source unreachable/i);
+    assert.doesNotMatch(h.elements.get('captionText').textContent, /unconfirmed/i);
+    assert.doesNotMatch(h.elements.get('radarRefreshBtn').textContent, /Retry/);
+  }
+
   /* D09 — changing location while metadata is pending cannot commit old site. */
   {
     const h = harness();

@@ -574,6 +574,11 @@
     const btn = $('labelsIndexBtn');
     if (!btn) return;
     btn.hidden = false;
+    if (WX.gazetteer.downloading && WX.gazetteer.downloading('places')) {
+      btn.disabled = true;
+      btn.textContent = 'Downloading…';
+      return;
+    }
     btn.disabled = false;
     btn.textContent = 'Download (≈ ' + WX.fmtBytes(WX.gazetteer.PLACES_BYTES) + ')';
   }

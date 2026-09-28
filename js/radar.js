@@ -1827,8 +1827,10 @@
   /* A transport failure is not evidence that the picture on screen is wrong,
      and blanking the map on every dropped connection is its own kind of lie.
      Keep the last verified scan, say plainly that it could not be confirmed,
-     and let the existing display policy retire it: the moment it crosses
-     SITE_MAX_SOURCE_AGE_S it comes off the map like any other stale scan. */
+     and let the existing display policy retire it: it comes off the map like
+     any other stale scan at the next ageSiteFrame call after it crosses
+     SITE_MAX_SOURCE_AGE_S (poll backoff can stretch that to 8x the interval;
+     it already shows red STALE in the meantime). */
   function ageSiteFrame(message) {
     const map = WX.mapview.map;
     if (!map) return;
@@ -2191,6 +2193,7 @@
     refreshBusy = null;
     switchBusy = null;
     radarFailure = '';
+    siteUnconfirmed = false;  // describes the scan just dropped; must not leak into a reopen
     $('loadRadarBtn').disabled = false;
     $('radarToggleBtn').disabled = false;
     pendingIdx = null;

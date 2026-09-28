@@ -209,4 +209,23 @@ if (!/loop playback/.test(element('budgetPaused').textContent)) {
     element('budgetPaused').textContent);
 }
 
+// #63: with MapLibre absent mapgl.js must not define L, so ui.js's guard fires.
+{
+  const bare = { WX: windowObject.WX };
+  bare.window = bare;
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'js', 'mapgl.js'), 'utf8'),
+    { window: bare, console, Math, Object, Array, Set, Map, Promise, Number, String, JSON, Date },
+    { filename: 'mapgl.js' });
+  if (typeof bare.L !== 'undefined') throw new Error('mapgl.js defined L without maplibregl');
+  delete context.L;
+  element('emptyNote').textContent = '';
+  element('loadRadarBtn').disabled = false;
+  element('radarToggleBtn').disabled = false;
+  documentListeners.DOMContentLoaded[0]();
+  if (!/did not load/.test(element('emptyNote').textContent) ||
+      !element('loadRadarBtn').disabled || !element('radarToggleBtn').disabled) {
+    throw new Error('missing map library did not trigger the ui.js fallback');
+  }
+}
+
 console.log('PASS real ui.js boot, cap intent, dialog F5 ownership, keyboard repeat policy, and truthful paused-work naming');

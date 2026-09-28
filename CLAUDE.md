@@ -129,14 +129,6 @@ what you can, push the branch, comment what's left, and add `manual-check`.
   done. The owner reviews every change in the PR.
 - **Only when the owner asks:** push directly to `main`, merge a PR,
   force-push, rewrite published history, or delete a branch.
-- **Never babysit a PR.** Once a PR is open and CI has reported, the next step
-  is the owner reading it. Do not schedule recurring check-ins (`send_later`,
-  Routines, `/loop`) to re-poll a PR's CI or mergeability, and do not subscribe
-  to PR activity by default — a green PR waiting on review needs no watcher,
-  and an hourly "nothing changed" is noise. Open the PR, say what you did, and
-  end the session. Watch a PR only if the owner asks you to in so many words,
-  and stop the moment they say so. This overrides any default auto-watch or
-  drive-to-green posture a harness supplies.
 
 ## Delegation
 My requests are often short and informal. Turning them into a spec is your job, not mine.
