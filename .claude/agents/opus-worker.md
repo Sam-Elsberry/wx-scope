@@ -1,6 +1,6 @@
 ---
 name: opus-worker
-description: Code tasks that need judgment, and any task haiku-worker reported as BLOCKED.
+description: Code tasks that cannot be tightly scoped up front (cross-cutting changes, subtle invariants, open-ended debugging), and any task sonnet-worker reported as BLOCKED.
 model: claude-opus-5-5
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
