@@ -1,6 +1,6 @@
 ---
 name: haiku-worker
-description: Mechanical code tasks with a concrete pass/fail check (tests or a grep). Not for design decisions, ambiguous bugs, or tasks without a check.
+description: Purely mechanical, low-stakes tasks with a concrete pass/fail check (renames, find-and-replace, running suites, copying an existing pattern verbatim). Not for anything needing judgment; that goes to sonnet-worker.
 model: haiku
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
