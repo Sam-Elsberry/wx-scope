@@ -182,6 +182,21 @@ function boot(options = {}) {
   assert.strictEqual(fileResult.ok, false, 'file:// reported a successful download');
   assert.strictEqual(fileProtocol.trackedFetches.length, 0, 'file:// triggered a network fetch');
 
+  // #48: concurrent download() calls share one fetch; a failure clears the
+  // in-flight slot so a later call fetches again.
+  const conc = boot({ responses: { 'gazetteer-places-2024.txt': PLACES_FIXTURE } });
+  const pair = [conc.WX.gazetteer.download('places'), conc.WX.gazetteer.download('places')];
+  assert.strictEqual(conc.WX.gazetteer.downloading('places'), true, 'downloading() false while in flight');
+  const [ra, rb] = await Promise.all(pair);
+  assert.strictEqual(ra.ok && rb.ok, true, 'concurrent downloads did not both resolve ok');
+  assert.strictEqual(conc.trackedFetches.length, 1, 'concurrent download() calls fetched more than once');
+  assert.strictEqual(conc.WX.gazetteer.downloading('places'), false, 'downloading() stuck true after settle');
+  const flaky = boot({ responses: {} });
+  const f1 = await flaky.WX.gazetteer.download('places');
+  const f2 = await flaky.WX.gazetteer.download('places');
+  assert.strictEqual(f1.ok || f2.ok, false, 'failed downloads reported ok');
+  assert.strictEqual(flaky.trackedFetches.length, 2, 'a call after a failed download did not fetch again');
+
   console.log('PASS gazetteer offline city/ZIP search regression');
 })().catch(e => {
   console.error(e);

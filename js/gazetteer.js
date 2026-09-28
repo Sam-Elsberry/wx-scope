@@ -149,7 +149,20 @@
   // pressed Download. Refuses outright at the data cap, the same way the
   // offline-shell save button refuses rather than silently fetching anyway
   // (see js/ui.js reconcileOfflineControl / WX.data.capHit).
-  async function download(kind) {
+  // One shared fetch per kind (#48): concurrent callers (map-labels button,
+  // search prompt) get the same promise instead of buying the file twice.
+  const inFlight = new Map();
+  function downloading(kind) { return inFlight.has(kind); }
+  function download(kind) {
+    if (inFlight.has(kind)) return inFlight.get(kind);
+    const p = downloadOnce(kind);
+    inFlight.set(kind, p);
+    const clear = () => { if (inFlight.get(kind) === p) inFlight.delete(kind); };
+    p.then(clear, clear);
+    return p;
+  }
+
+  async function downloadOnce(kind) {
     if (!available()) return { ok: false, error: 'unavailable' };
     if (ready(kind)) return { ok: true };
     if (WX.data && WX.data.capHit) return { ok: false, capBlocked: true };
@@ -250,6 +263,7 @@
     kindFor(q) { return isZipQuery(q) ? 'zips' : 'places'; },
     loadFromCache: loadFromCache,
     download: download,
+    downloading: downloading,
     search: search,
     placesIn: placesIn
   };
