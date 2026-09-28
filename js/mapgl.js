@@ -839,7 +839,9 @@
     return new LatLngBounds(s, w, n, e);
   }
 
-  window.L = {
+  // Only define L when MapLibre loaded, so the `typeof L === 'undefined'`
+  // guards in ui/mapview/radar/goes can detect a missing map library (#63).
+  if (window.maplibregl) window.L = {
     map(container, options) { return new WXMap(container, options); },
     tileLayer(url, options) { return new TileLayer(url, options); },
     circleMarker(latlng, options) { return new CircleMarker(latlng, options); },
