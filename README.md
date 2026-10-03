@@ -11,9 +11,10 @@ installable web app (PWA), not a native one; see
 ## Running it
 
 **Easiest.** Double-click `run.cmd`. It serves this folder on
-`http://localhost:8777`, opens your browser at it, and stops on Ctrl+C. If
-the listening socket cannot bind, it reports the error and does not open a
-browser. It prefers `python`, falls back to the Windows `py -3` launcher, and shows the
+`http://localhost:8777` and stops on Ctrl+C. It does not open a browser: open
+that address in whichever browser you want. If the listening socket cannot
+bind, it reports the error; `free-port.cmd` force-stops whatever is still
+holding the port (use it only for a leftover WX-SCOPE server). It prefers `python`, falls back to the Windows `py -3` launcher, and shows the
 actual interpreter error if neither can start the server.
 
 **By hand.** Same thing, from a terminal in this folder:
@@ -73,7 +74,8 @@ one-folder-of-scripts convention is still the point.
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
 | `sw.js` | Offline app shell. |
 | `selftest.html`, `tests/` | Deterministic browser checks plus Node/Python lifecycle, service-worker, accounting, radar, satellite/solar, and server-hardening regressions. No upstream requests. |
-| `run.cmd` | Double-click launcher: serves the folder and opens a browser. |
+| `run.cmd` | Double-click launcher: serves the folder. It no longer opens a browser; `serve.py --open-browser` still can. |
+| `free-port.cmd` | Double-click to force-stop whatever is listening on port 8777 (or the port given as an argument). |
 | `manifest.webmanifest`, `icons/` | Install metadata and app icons. |
 | `vendor/` | MapLibre GL 5.24.0 (BSD-3-Clause), with retained licence file. Leaflet and the Leaflet-MapLibre binding were removed in #22. |
 
@@ -231,6 +233,34 @@ the two cannot drift apart:
 | `?` | this list |
 | `F5` | refresh visible weather layers (works even with a dialog open) |
 | `Esc` | close the innermost dialog, detail or menu, or cancel picking / measuring |
+
+### Added from the earlier build
+
+- **Current conditions** show everything the station reports, one labelled
+  row each: present weather, wind and gusts, dew point, humidity, pressure,
+  visibility, sky cover by layer, 24-hour high/low, precipitation totals and
+  the station's elevation. The note names the station in full.
+- **Pressure** is always given in both inHg and bar, followed by *high*,
+  *normal* or *low*. That word compares the reading with the standard
+  atmosphere at the station's own elevation (±8 hPa), so a mountain station
+  is not permanently "low".
+- **Units** are one choice for the whole app. The °F/°C button also switches
+  wind, visibility, storm-motion speed, radar-site distances and the measure
+  tool between imperial and metric.
+- **Situation summary** leads with a station report (name, ID, elevation
+  ASL, readings) and prints times as 24-hour `XXXX Hours`.
+- **Emergency tags.** A Tornado Emergency, Flash Flood Emergency, PDS,
+  DESTRUCTIVE or CONSIDERABLE warning carries a red badge in the list, on the
+  map banner, in the notification title and in the summary. It is read from
+  NWS's damage-threat parameters, with the description text as a fallback.
+- **Measure distance / area** (`D`, under *Playback and motion*): click
+  points, Enter closes a polygon, Backspace undoes, Esc cancels. Costs nothing.
+- **Copy a link to this view** (Location panel): coordinates and the radar
+  product only. Opening it costs what opening the app costs.
+- **Keep earlier single-site scans** (Radar settings): scans already drawn
+  this session are kept to step back through, up to 30. Moving the map clears
+  them, for the same reason it drops loop frames: a kept scan is a tile layer
+  and would re-download for the new view.
 
 ### Three radar products
 
@@ -413,7 +443,9 @@ rendered images and reporting a number nobody could stand behind.
 | --- | --- | --- |
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
 | Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
-| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
+| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in. The full extended forecast: all 14 day/night periods with NWS's detailed text and chance of precipitation; units follow the panel toggle. |
+| Severe outlook | `www.spc.noaa.gov` `dayNotlk_cat.nolyr.geojson` | Opt-in button in ALERTS, ~10 KB per press, Days 1–3. SPC's categorical risk areas in SPC's colours, drawn beneath warning polygons. Never refreshes by itself. |
+| Storm reports | `www.spc.noaa.gov` `climo/reports/today.csv` | Opt-in button in ALERTS. 3.8–139 KB measured across ten days, so the button quotes a range. Today's preliminary tornado/wind/hail reports; only those in view are drawn (nearest 300), redrawn from memory when the map settles. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |

@@ -1,6 +1,7 @@
 @echo off
 rem WX-SCOPE launcher. Double-click this, or run it from a terminal.
-rem Serves this folder over http://localhost:<PORT> and opens a browser at it.
+rem Serves this folder over http://localhost:<PORT>. Open that address in a
+rem browser yourself; this file does not launch one.
 rem Ctrl+C in this window stops the server.
 
 setlocal
@@ -48,12 +49,12 @@ if not defined PY_CMD (
 del "%PY_CHECK_LOG%" >nul 2>nul
 
 echo.
-echo   Starting WX-SCOPE on http://localhost:%PORT% ...
+echo   Starting WX-SCOPE. Open http://localhost:%PORT% in your browser.
 echo.
 
-rem serve.py owns browser launch because its server object has already bound
-rem successfully at that point. If the port is occupied, no browser opens.
-%PY_CMD% serve.py %PORT% --open-browser
+rem No browser is opened automatically: open the address above in whichever
+rem browser you want. serve.py still accepts --open-browser if you add it here.
+%PY_CMD% serve.py %PORT%
 if errorlevel 1 (
   echo.
   echo   The interpreter started, but serve.py exited with an error above.

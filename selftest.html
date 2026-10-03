@@ -53,7 +53,7 @@
 <script id="selftestBootstrap">
 (function () {
   'use strict';
-  const EXPECTED_SHELL_BUILD = 57;
+  const EXPECTED_SHELL_BUILD = 58;
   const MODULES = ['core', 'nexrad', 'location', 'conditions', 'alerts', 'mapview', 'radar', 'goes']
     .map(name => 'js/' + name + '.js');
   const nonce = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
@@ -547,7 +547,7 @@ window.__runWxSelftest = function () {
     // C07: a persisted grid point is held to the rules a fresh one passes.
     test('cached NWS metadata is validated like a fresh response', () => {
       const base = {
-        v: 3, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA',
+        v: 4, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA',
         timeZone: 'America/New_York',
         forecastUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast',
         hourlyUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast/hourly'
