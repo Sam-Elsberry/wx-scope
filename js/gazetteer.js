@@ -167,7 +167,7 @@
     if (ready(kind)) return { ok: true };
     if (WX.data && WX.data.capHit) return { ok: false, capBlocked: true };
     try {
-      const res = await WX.trackedFetch(dataUrl(kind));
+      const res = await WX.trackedFetch(dataUrl(kind), { idleTimeoutMs: 15000 }); // headers: 12 s; body: 15 s without progress (#49)
       if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
       const text = await res.text();
       if (!text || text.indexOf(DATASETS[kind].header) !== 0) {

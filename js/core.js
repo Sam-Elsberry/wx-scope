@@ -447,9 +447,27 @@ window.WX = window.WX || {};
   const API_OCCURRENCE_MS = 10000;
   const apiCharged = new Map();       // url -> most recent API charge timestamp
 
+  const apiHeld = new Map();          // url -> in-flight tracked requests holding a claim
+
   function apiChargedRecently(url, at) {
+    if (apiHeld.get(url) > 0) return true;   // body still streaming: same occurrence (#49)
     const last = apiCharged.get(url);
     return last !== undefined && at - last < API_OCCURRENCE_MS;
+  }
+  // Hold the claim until the request settles, so a slow body finishing more
+  // than API_OCCURRENCE_MS after headers is not charged again from Resource
+  // Timing. Returns a release that restarts the short window from settle time.
+  function holdApiClaim(url) {
+    if (!url || !apiCharged.has(url)) return () => {};
+    apiHeld.set(url, (apiHeld.get(url) || 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const n = (apiHeld.get(url) || 1) - 1;
+      if (n > 0) apiHeld.set(url, n); else apiHeld.delete(url);
+      apiCharged.set(url, Date.now());
+    };
   }
   function claimApiCharge(url, at) {
     if (url) apiCharged.set(url, at == null ? Date.now() : at);
@@ -1766,31 +1784,61 @@ window.WX = window.WX || {};
     let finished = false;
     let timer = null;
     let handedResponse = null;
+    let releaseClaim = () => {};
+    // opts.idleTimeoutMs: after headers arrive, the deadline becomes "no body
+    // bytes for this long" instead of a fixed wall clock (large downloads, #49).
+    const idleMs = opts.idleTimeoutMs;
     const finish = () => {
       if (finished) return;
       finished = true;
+      releaseClaim();
       if (timer) clearTimeout(timer);
       if (callerSignal) callerSignal.removeEventListener('abort', relayAbort);
       if (handedResponse && controller.signal.aborted) guardedResponses.delete(handedResponse);
     };
-    timer = setTimeout(() => {
-      controller.abort();
-      if (seq === connSeq) WX.setConn('bad', 'timed out');
-      finish();
-    }, opts.timeoutMs || DEFAULT_TIMEOUT_MS);
+    const armTimer = ms => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        controller.abort();
+        if (seq === connSeq) WX.setConn('bad', 'timed out');
+        finish();
+      }, ms);
+    };
+    armTimer(opts.timeoutMs || DEFAULT_TIMEOUT_MS);
     if (callerSignal) {
       if (callerSignal.aborted) controller.abort();
       else callerSignal.addEventListener('abort', relayAbort, { once: true });
     }
     delete opts.timeoutMs;
+    delete opts.idleTimeoutMs;
     opts.signal = controller.signal;
     const seq = ++connSeq;
     let handedOff = false;
     WX.setConn('warn', 'fetching…');
     try {
-      const res = await fetch(url, opts);
+      let res = await fetch(url, opts);
       await countBody(res, url, opts.method);
+      releaseClaim = holdApiClaim(url);
       if (controller.signal.aborted) throw new DOMException('request timed out', 'AbortError');
+      if (idleMs && res.ok && res.body && typeof res.body.getReader === 'function'
+          && typeof ReadableStream === 'function') {
+        // Re-arm on every chunk. The rewrapped Response keeps status/headers.
+        const reader = res.body.getReader();
+        const headers = res.headers, status = res.status, statusText = res.statusText;
+        armTimer(idleMs);
+        const stream = new ReadableStream({
+          async pull(ctl) {
+            try {
+              const r = await reader.read();
+              if (r.done) { ctl.close(); return; }
+              armTimer(idleMs);
+              ctl.enqueue(r.value);
+            } catch (err) { ctl.error(err); }
+          },
+          cancel(reason) { return reader.cancel(reason); }
+        });
+        res = new Response(stream, { status, statusText, headers });
+      }
       handedOff = true;
       handedResponse = guardResponseBody(res, () => {
         settleTrackedBodyConnection(seq, null);
@@ -1817,9 +1865,11 @@ window.WX = window.WX || {};
     let finished = false;
     let timer = null;
     let handedResponse = null;
+    let releaseClaim = () => {};
     const finish = () => {
       if (finished) return;
       finished = true;
+      releaseClaim();
       if (timer) clearTimeout(timer);
       if (callerSignal) callerSignal.removeEventListener('abort', relayAbort);
       if (handedResponse && controller.signal.aborted) guardedResponses.delete(handedResponse);
@@ -1835,6 +1885,7 @@ window.WX = window.WX || {};
     try {
       const res = await fetch(url, opts);
       await countBody(res, url, opts.method);
+      releaseClaim = holdApiClaim(url);
       if (controller.signal.aborted) throw new DOMException('request aborted', 'AbortError');
       handedOff = true;
       handedResponse = guardResponseBody(res, finish, finish);
