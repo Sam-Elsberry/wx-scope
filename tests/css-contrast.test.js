@@ -54,6 +54,7 @@ const pairs = [
   // expired element actually sits on.
   ['text-expired', 'surface', 4.5, 'expired forecast and hourly periods'],
   ['text-expired', 'surface-2', 4.5, 'expired alert cards and hovered hourly cells'],
+  ['emerg-fg', 'emerg-bg', 4.5, 'the emergency tag badge'],
 ];
 
 for (const [fg, bg, min, what] of pairs) {

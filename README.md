@@ -144,6 +144,12 @@ work, and any restyle should keep them. The full reasoning is at the top of
   settings, Conditions settings, Radar settings, Data details) whose collapsed
   label still says what is in force, e.g. "Every 10 min" or "Paused at cap".
   Collapsing a disclosure never stops polling or changes consent.
+- **Emergency tags.** A Tornado Emergency, Flash Flood Emergency, PDS,
+  DESTRUCTIVE or CONSIDERABLE warning carries a red badge (readable text, not
+  colour alone) in the list, on the map banner, in the notification title and
+  in the situation summary. It is read from NWS's damage-threat parameters, with
+  the description text as a fallback. Costs nothing: it is in the alert payload
+  already paid for.
 - **"Weather not checked" card** — after a place is chosen or restored, the map
   shows *Weather not checked for [place]* with separately priced **Check alerts**
   and **Show radar**. Restoring a location never downloads weather by itself; the

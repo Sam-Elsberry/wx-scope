@@ -113,6 +113,7 @@ function main() {
     ['p2-core.test.js', 'P2 core regression test failed'],
     ['p3-data-alerts.test.js', 'P3 data/alerts regression test failed'],
     ['alerts-regression.test.js', 'Alerts safety regression test failed'],
+    ['emergency-tags.test.js', 'Emergency tag test failed'],
     ['conditions-regressions.test.js', 'Conditions regression test failed'],
     ['conditions-metadata.test.js', 'Conditions metadata/clock/remap regression test failed'],
     ['accounting-occurrence.test.js', 'Request-occurrence accounting regression test failed'],

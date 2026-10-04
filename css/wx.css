@@ -78,6 +78,9 @@
   --red:#ff5f56;
   --orange:#ff9f43;
   --yellow:#ffd93d;
+  /* Emergency tag badge: white on deep red, 7.0:1 (tests/css-contrast.test.js). */
+  --emerg-bg:#b3131a;
+  --emerg-fg:#ffffff;
   --green:#48d597;
   --blue:#5aa9ff;
   --red-wash:rgba(255,95,86,.13);
@@ -748,6 +751,14 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .alert.expired .alert-desc,
 .alert.expired .alert-detail,
 .alert.expired .alert-meta{color:var(--text-expired);}
+.emerg-badge{
+  display:inline-block;margin-left:6px;padding:1px 7px;border-radius:var(--r-pill);
+  background:var(--emerg-bg);color:var(--emerg-fg);
+  font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.04em;
+  line-height:16px;vertical-align:middle;
+}
+.urgent .emerg-badge{margin:0 8px 0 0;}
+.alert.expired .emerg-badge{display:none;}
 .badge.gone{display:none;background:var(--raised);color:var(--text-3);}
 .alert.expired .badge.gone{display:inline-block;}
 .alert.expired .badge:not(.gone){display:none;}
