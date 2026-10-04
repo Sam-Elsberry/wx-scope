@@ -2011,6 +2011,7 @@
 
   function setMotionMode(on) {
     if (on && !motionAvailable()) return;
+    if (on && WX.mapview && WX.mapview.measuring) WX.mapview.cancelMeasure();
     motionMode = on;
     const cancel = $('motionCancelBtn');
     if (cancel) cancel.hidden = !on;

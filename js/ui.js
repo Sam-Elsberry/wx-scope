@@ -265,6 +265,14 @@
       run: () => WX.mapview.recenter() },
     { keys: ['M'], label: 'measure storm motion', test: k => k === 'm' || k === 'M',
       run: () => WX.radar.toggleMotion() },
+    { keys: ['D'], label: 'measure distance / area on the map', test: k => k === 'd' || k === 'D',
+      run: () => WX.mapview.toggleMeasure() },
+    { keys: ['Enter'], label: 'while measuring: close the polygon and show area',
+      test: k => k === 'Enter' && WX.mapview.measuring,
+      run: () => WX.mapview.measureClose(), prevent: true },
+    { keys: ['Backspace'], label: 'while measuring: undo the last point',
+      test: k => k === 'Backspace' && WX.mapview.measuring,
+      run: () => WX.mapview.measureUndo(), prevent: true },
     { keys: ['P'], label: 'pick a location on the map', test: k => k === 'p' || k === 'P',
       run: () => WX.location.togglePicking() },
     { keys: ['A'], label: 'check alerts now', test: k => k === 'a' || k === 'A',
@@ -298,6 +306,7 @@
         if (closeLayersMenu(true)) return;
         if (WX.location.closeResults()) return;
         if (WX.location.picking) { WX.location.cancelPicking(); return; }
+        if (WX.mapview.measuring) { WX.mapview.cancelMeasure(); return; }
         WX.radar.cancelMotion();
       } }
   ];

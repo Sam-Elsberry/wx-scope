@@ -16,6 +16,7 @@
   let warningsLayer = null;
   let labelsLayer = null;
   let motionLayer = null;
+  let measureLayer = null;
   let hereMarker = null;            // the "you are here" dot; must track the location
   let savedView = null;             // {center, zoom} across unload/reload
   let baseErrorShown = false;
@@ -494,6 +495,7 @@
     labelsLayer = L.layerGroup().addTo(map);
     warningsLayer = L.layerGroup().addTo(map);
     motionLayer = L.layerGroup().addTo(map);
+    measureLayer = L.layerGroup().addTo(map);
 
     map.on('moveend zoomend', () => {
       scheduleLabels(500);
@@ -529,6 +531,7 @@
 
   function destroy() {
     if (!map) return;
+    setMeasure(false);
     savedView = { center: map.getCenter(), zoom: map.getZoom() };
     map.remove();
     map = null;
@@ -537,6 +540,7 @@
     warningsLayer = null;
     labelsLayer = null;
     motionLayer = null;
+    measureLayer = null;
     hereMarker = null;
     cancelLabelWait();
     const empty = $('mapEmpty');
@@ -667,6 +671,139 @@
     renderFromIndex();
   }
 
+  /* ---------- measure distance / area ----------
+     Pure map furniture: points the user clicks, a line, a number. It costs
+     nothing (no network). Maths are great-circle (WX.geo.distKm) and spherical
+     polygon area. Mutually exclusive with location picking and storm motion:
+     starting any one cancels the others, and each map:click listener checks
+     the other modes first. */
+  const KM_PER_MI = 1.609344;
+  const FT_PER_KM = 3280.839895;
+  let measuring = false;
+  let measurePts = [];              // [{lat, lon}]
+  let measureClosed = false;
+
+  function measureUnits() {
+    return WX.units ? WX.units() : WX.store.pick('units', ['imperial', 'metric'], 'imperial');
+  }
+
+  function pathKm(pts, closed) {
+    let km = 0;
+    for (let i = 1; i < pts.length; i++) {
+      km += WX.geo.distKm(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    }
+    if (closed && pts.length > 2) {
+      const a = pts[pts.length - 1], b = pts[0];
+      km += WX.geo.distKm(a.lat, a.lon, b.lat, b.lon);
+    }
+    return km;
+  }
+
+  // Spherical polygon area in km^2 (Chamberlain & Duquette), on a 6371 km sphere.
+  function polygonAreaKm2(pts) {
+    if (!pts || pts.length < 3) return 0;
+    const R = 6371, rad = d => d * Math.PI / 180;
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      let dLon = rad(b.lon - a.lon);
+      if (dLon > Math.PI) dLon -= 2 * Math.PI;       // take the short way across the antimeridian
+      if (dLon < -Math.PI) dLon += 2 * Math.PI;
+      sum += dLon * (2 + Math.sin(rad(a.lat)) + Math.sin(rad(b.lat)));
+    }
+    return Math.abs(sum) * R * R / 2;
+  }
+
+  function fmtDistance(km, units) {
+    if (units === 'metric') {
+      return km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(km < 100 ? 2 : 1) + ' km';
+    }
+    const mi = km / KM_PER_MI;
+    return mi < 0.1 ? Math.round(km * FT_PER_KM) + ' ft' : mi.toFixed(mi < 100 ? 2 : 1) + ' mi';
+  }
+
+  function fmtArea(km2, units) {
+    if (units === 'metric') return km2.toFixed(km2 < 1 ? 3 : km2 < 100 ? 2 : 1) + ' km²';
+    const sq = km2 / (KM_PER_MI * KM_PER_MI);
+    return sq.toFixed(sq < 1 ? 3 : sq < 100 ? 2 : 1) + ' sq mi';
+  }
+
+  function measureText(pts, closed, units) {
+    if (!pts.length) return 'Click the map to add points. Enter closes a polygon, Backspace undoes, Esc cancels.';
+    const n = pts.length + (pts.length === 1 ? ' point' : ' points');
+    if (closed) {
+      return 'Perimeter ' + fmtDistance(pathKm(pts, true), units) +
+        ', area ' + fmtArea(polygonAreaKm2(pts), units) + ' (' + n + ').';
+    }
+    return 'Distance ' + fmtDistance(pathKm(pts, false), units) + ' (' + n + '). ' +
+      (pts.length > 2 ? 'Enter closes the polygon and shows area.' : 'Keep clicking to extend it.');
+  }
+
+  function renderMeasure() {
+    const btn = $('measureBtn');
+    if (btn) {
+      btn.disabled = !map;
+      btn.classList.toggle('active', measuring);
+      btn.setAttribute('aria-pressed', String(measuring));
+    }
+    const out = $('measureOut');
+    if (out) out.textContent = measuring ? measureText(measurePts, measureClosed, measureUnits()) : '';
+    if (!measureLayer) return;
+    measureLayer.clearLayers();
+    if (!measuring || !measurePts.length) return;
+    const line = measurePts.map(p => [p.lat, p.lon]);
+    if (measureClosed) line.push(line[0]);
+    if (line.length > 1) {
+      L.polyline(line, { color: '#ffd23f', weight: 2.5, opacity: 0.95 }).addTo(measureLayer);
+    }
+    measurePts.forEach((p, i) => {
+      L.circleMarker([p.lat, p.lon], {
+        radius: i === 0 ? 6 : 4, color: '#000000', weight: 1.5,
+        fillColor: '#ffd23f', fillOpacity: 1
+      }).addTo(measureLayer);
+    });
+  }
+
+  function setMeasure(on) {
+    on = !!on;
+    if (on && !map) return;
+    if (on && !measuring) {
+      // One map-click owner at a time.
+      if (WX.location && WX.location.picking) WX.location.cancelPicking();
+      if (WX.radar && WX.radar.measuring) WX.radar.cancelMotion();
+    }
+    measuring = on;
+    measurePts = [];
+    measureClosed = false;
+    document.body.classList.toggle('measuring', on);
+    renderMeasure();
+  }
+
+  function onMeasureClick(e) {
+    if (!measuring || measureClosed || !e || !e.latlng) return;
+    if (WX.location && WX.location.picking) return;
+    if (WX.radar && WX.radar.measuring) return;
+    measurePts.push({ lat: e.latlng.lat, lon: e.latlng.lng });
+    renderMeasure();
+  }
+
+  function measureUndo() {
+    if (!measuring) return;
+    if (measureClosed) measureClosed = false; else measurePts.pop();
+    renderMeasure();
+  }
+
+  function measureClose() {
+    if (!measuring || measureClosed) return;
+    if (measurePts.length < 3) {
+      const out = $('measureOut');
+      if (out) out.textContent = 'A polygon needs at least 3 points.';
+      return;
+    }
+    measureClosed = true;
+    renderMeasure();
+  }
+
   /* ---------- public ---------- */
   WX.mapview = {
     ensure: ensure,
@@ -744,6 +881,12 @@
 
     clearMotion() { if (motionLayer) motionLayer.clearLayers(); },
 
+    toggleMeasure() { setMeasure(!measuring); },
+    cancelMeasure() { if (measuring) setMeasure(false); },
+    measureUndo: measureUndo,
+    measureClose: measureClose,
+    get measuring() { return measuring; },
+
     setBasemapEnabled(on) {
       basemapEnabled = on === true;
       const toggle = $('basemapToggle');
@@ -771,6 +914,11 @@
     },
 
     initUI() {
+      const measureBtn = $('measureBtn');
+      if (measureBtn) { measureBtn.disabled = true; measureBtn.onclick = () => WX.mapview.toggleMeasure(); }
+      WX.on('map:click', onMeasureClick);
+      WX.on('map', state => { if (!state.open) setMeasure(false); renderMeasure(); });
+      WX.on('units', renderMeasure);
       $('labelsToggle').onchange = e => WX.mapview.setLabelsEnabled(e.target.checked);
       const labelsIndexBtn = $('labelsIndexBtn');
       if (labelsIndexBtn) labelsIndexBtn.onclick = () => downloadPlacesIndex();
@@ -831,5 +979,6 @@
   WX.test = WX.test || {};
   WX.test.ringsFromGeometry = ringsFromGeometry;
   WX.test.scheduleLabels = scheduleLabels;
+  WX.test.measure = { pathKm, polygonAreaKm2, fmtDistance, fmtArea, measureText };
 
 })(window.WX);

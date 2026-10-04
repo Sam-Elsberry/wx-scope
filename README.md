@@ -67,7 +67,7 @@ one-folder-of-scripts convention is still the point.
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
-| `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, OSM town labels. |
+| `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, measure tool, OSM town labels. |
 | `js/radar.js` | Radar products, history scrubbing, staleness, storm motion, auto-poll, cost estimates, and the verified GIBS source adapter. |
 | `js/goes.js` | Independent, opt-in GOES cloud overlay lifecycle, controls, opacity, status, and pricing. |
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
@@ -222,6 +222,9 @@ the two cannot drift apart:
 | `+` `−` | zoom |
 | `C` | recentre on your location |
 | `M` | measure storm motion |
+| `D` | measure distance / area on the map |
+| `Enter` | while measuring: close the polygon and show area |
+| `Backspace` | while measuring: undo the last point |
 | `P` | pick a location on the map |
 | `A` | check alerts now |
 | `W` | refresh conditions |
@@ -385,6 +388,16 @@ the sort of connection this app exists for. So the loop has a length: last 4
 frames (the default), last 8, or every frame the feed offers. Four frames is
 about 1 MB and still shows you which way the line is moving. The scrubber always
 reaches every frame regardless, because scrubbing costs one frame at a time.
+
+### Measure distance / area
+
+`D` (or **Measure distance / area** under *Playback and motion*): click points
+on the map to get the great-circle distance along them. Enter closes a polygon
+of three or more points and shows its perimeter and area, Backspace undoes the
+last point, Esc cancels. Imperial shows mi / sq mi (ft under 0.1 mi); metric
+shows km / km² (m under 1 km), following the app-wide units choice. Starting
+it cancels location picking or storm-motion measuring, and vice versa. It
+costs nothing: no network.
 
 ### Storm motion
 

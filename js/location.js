@@ -727,6 +727,7 @@
       $('locText').textContent = 'Set a location first to open the map.';
       return;
     }
+    if (on && WX.mapview.measuring) WX.mapview.cancelMeasure();
     picking = on;
     document.body.classList.toggle('picking', on);
     $('pinHint').hidden = !on;

@@ -1002,7 +1002,8 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .hourly-row .icon-btn{align-self:center;}
 
 /* ---------- storm motion ---------- */
-body.motion #map .maplibregl-canvas-container{cursor:cell;}
+body.motion #map .maplibregl-canvas-container,
+body.measuring #map .maplibregl-canvas-container{cursor:cell;}
 .wx-tooltip.motion-label{
   background:rgba(15,19,27,.94);border:1px solid var(--accent);box-shadow:var(--shadow-sm);
   color:var(--accent);font-family:var(--mono);font-size:11px;
