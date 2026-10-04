@@ -12,6 +12,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 | `alertPoll` | `{on, mins, adapt}` for the alert poller. `on`/`adapt` must be literal booleans (§5.7a). |
 | `radarProduct`, `radarPollSec`, `radarAdapt`, `radarOpacity`, `loopFrames` | Radar preferences. |
 | `radarDataSaver` | Whether the composite is requested at 256px instead of 512px (#17). It decides what every radar tile costs, so it is read through `WX.store.bool` and defaults to `false` — the sharp imagery is the default until the user chooses otherwise (§5.7a). |
+| `radarSiteHistory` | Whether single-site scans replaced during the session are kept to step back through. Only the preference is stored; kept scans themselves live in memory and never survive a reload, a map move, a site/product switch or closing radar. Read through `WX.store.bool`, default `false` (§5.7a). |
 | `goesBand`, `goesSat`, `goesOpacity` | GOES overlay band, optional **manual** East/West override, and opacity. Absence of `goesSat` means automatic longitude policy; a failed refresh must preserve that absence. |
 | `legend`, `townLabels`, `units`, `notify`, `condWithAlerts` | Display preferences. |
 | `basemap` | Whether the street basemap may load at all. Gates the app's most expensive source, so it is read through `WX.store.bool` (§5.7a, §5.10). |

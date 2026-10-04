@@ -281,6 +281,21 @@
   // the old view are worthless and would otherwise re-fetch en masse.
   const frameLayers = new Map();
 
+  /* Kept single-site scans ("Keep earlier single-site scans", off by default).
+     The source publishes only its current scan and keeps no archive we can ask
+     for: the tile URL names the site's *latest* scan, whatever time it is
+     requested. So a kept scan is the exact layer that was drawn, left on the
+     map at zero opacity like a cached composite frame, and held (mapgl.js
+     holdTiles()) so it can never fetch again — any tile it re-fetched would be
+     the source's newest scan under an older scan's label. Stepping is an
+     opacity swap that costs nothing; a tile that was never loaded stays blank.
+     Dropped on map:viewchange for the same reason as loop frames (§5.5). */
+  const SITE_HISTORY_MAX = 30;
+  let keepSiteHistory = false;
+  let siteHistory = [];                 // oldest first: { layer, epoch, site }
+  let siteHistIdx = null;               // index being viewed; null = live scan
+  let siteHistNote = '';                // why kept scans were last cleared
+
   // Radar metadata is paid traffic regardless of which UI path requested it.
   // Coalesce identical requests and serialize different ones so refresh,
   // polling, and product switches never overlap metadata fetches.
@@ -727,8 +742,9 @@
   // (unverified, unconfirmed) belong only there, since neither an unknown age
   // nor a timestamp we refuse to believe is a frame whose age can be qualified.
   function ageState() {
-    if (frameEpoch == null) return { text: 'age unknown', sev: 'warn', normal: false };
-    const age = radarNowS() - frameEpoch;
+    const epoch = shownEpoch();
+    if (epoch == null) return { text: 'age unknown', sev: 'warn', normal: false };
+    const age = radarNowS() - epoch;
     if (age < -SITE_MAX_FUTURE_S) {
       // Ahead of the source's own clock: the timestamp cannot be believed,
       // and printing "0s old" for it would be the most misleading option.
@@ -747,14 +763,14 @@
   function renderMapStatus() {
     const el = $('radarMapStatus');
     if (!el) return;
-    const shown = open && activeLayer() && frameEpoch != null;
+    const shown = open && activeLayer() && shownEpoch() != null;
     let text = 'Radar · ' + (spendHeld() ? 'paused for this view' : radarWaiting ? 'still waiting…' : radarBusy() ? 'loading ' + P().tag + '…' : radarFailure ? 'update failed' : shown ? P().tag : open ? 'no image' : 'off');
     if (pendingIdx != null && frames[pendingIdx]) text += ' · loading frame ' + WX.timeOf(frames[pendingIdx].time);
     let sev = radarFailure ? 'bad' : '';
     if (shown) {
       const st = ageState();
-      text += ' · ' + (viewingHistory() ? 'History · ' : '') + P().readout + ' ' +
-        WX.timeOf(frameEpoch) + ' · ' + st.text;
+      text += ' · ' + (viewingKeptScan() ? 'Kept scan, not live · ' : viewingHistory() ? 'History · ' : '') +
+        P().readout + ' ' + WX.timeOf(shownEpoch()) + ' · ' + st.text;
       sev = worseSev(sev, st.sev);
       if (st.normal && !clockVerified()) { text += ' · unverified'; sev = worseSev(sev, 'warn'); }
       if (tileHealth) text += tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here';
@@ -897,7 +913,10 @@
     set('costPanRow', 'costPan', pan ? '~' + WX.fmtBytes(pan) : 'no active tile layers', !pan);
     set('costPollRow', 'costPoll', open ? '~' + WX.fmtBytes(frame) + ' if it changed' : 'radar off', !open);
     if (!isFrameProduct() || !open || !frames.length) {
-      set('costLoopRow', 'costLoop', isFrameProduct() ? '—' : 'single scan only', true);
+      set('costLoopRow', 'costLoop', isFrameProduct() ? '—' :
+        keepSiteHistory && open && siteHistory.length
+          ? siteHistory.length + ' kept scan' + (siteHistory.length === 1 ? '' : 's') + ' · stepping free'
+          : 'single scan only', true);
     } else {
       set('costLoopRow', 'costLoop',
         pending ? '~' + WX.fmtBytes(pending * frame) + ' · ' + pending + ' left' : 'already loaded',
@@ -924,6 +943,7 @@
     if (cacheHelp) cacheHelp.textContent = 'Filled marks: cached, free. Hollow marks: download one frame (~' + WX.fmtBytes(frame) + '). Preview is free.';
     renderSaverNote(radarTiles);
     renderFrameTicks();
+    renderSiteHistory();
     renderRefreshState();
   }
 
@@ -985,7 +1005,7 @@
   const TILE_OPTS = { maxZoom: 17, minZoom: 4, tileSize: 256, updateWhenIdle: true, updateWhenZooming: false };
 
   function activeLayer() {
-    if (isSiteProduct()) return siteLayer;
+    if (isSiteProduct()) return viewingKeptScan() ? siteHistory[siteHistIdx].layer : siteLayer;
     if (frameEpoch != null && frameLayers.has(frameEpoch)) return frameLayers.get(frameEpoch);
     return frames.length ? frameLayers.get(frames[frameIdx] && frames[frameIdx].time) : null;
   }
@@ -1013,7 +1033,7 @@
     const o = radarOpacity();
     $('opacityValue').textContent = Math.round(o * 100) + '%';
     WX.store.set('radarOpacity', parseInt($('opacityRange').value, 10));
-    if (isSiteProduct()) { if (siteLayer) siteLayer.setOpacity(o); return; }
+    if (isSiteProduct()) { paintSiteOpacity(); return; }
     // During a rolling-window replacement, frameIdx may already point into the
     // new metadata while frameEpoch still owns the verified visible layer.
     const active = frameEpoch;
@@ -1207,7 +1227,17 @@
   }
 
   /* ================= staleness ================= */
+  function viewingKeptScan() {
+    return isSiteProduct() && siteHistIdx != null && !!siteHistory[siteHistIdx];
+  }
+  // The scan whose age every surface describes: a kept scan while one is
+  // being viewed, otherwise the committed frame.
+  function shownEpoch() {
+    return viewingKeptScan() ? siteHistory[siteHistIdx].epoch : frameEpoch;
+  }
+
   function viewingHistory() {
+    if (viewingKeptScan()) return true;
     return isFrameProduct() && frames.length > 0 && frameIdx < frames.length - 1;
   }
 
@@ -1215,8 +1245,9 @@
     const el = $('frameAge');
     renderMapStatus();
     const history = $('historyState');
-    if (history) history.textContent = open && frameEpoch != null ?
-      (viewingHistory() ? 'History · ' : 'Latest available · ') + WX.timeOf(frameEpoch) : '';
+    if (history) history.textContent = open && shownEpoch() != null ?
+      (viewingKeptScan() ? 'Kept scan, not live · ' : viewingHistory() ? 'History · ' : 'Latest available · ') +
+      WX.timeOf(shownEpoch()) : '';
     const latest = $('latestFrameBtn');
     if (latest) latest.disabled = !open || !isFrameProduct() || !frames.length || (!viewingHistory() && pendingIdx == null);
     if (!open || !activeLayer()) { $('frameReadout').hidden = true; return; }
@@ -1774,9 +1805,15 @@
       return { ok: false };
     }
 
-    if (previousLayer && previousLayer !== nextLayer) map.removeLayer(previousLayer);
+    // With "keep earlier scans" on, the outgoing verified layer of the same
+    // site is kept (held, invisible) instead of removed. Another site's scans
+    // are not this site's history, so a site change clears them.
+    if (previousLayer && previousLayer !== nextLayer &&
+        !keepSiteScan(previousLayer, site, validEpoch)) map.removeLayer(previousLayer);
+    if (activeSite && activeSite.site !== site.site) clearSiteHistory('');
+    siteHistIdx = null;
     siteLayer = nextLayer;
-    siteLayer.setOpacity(radarOpacity());
+    paintSiteOpacity();
     siteLayer._wxAcceptedCycle = siteLayer._wxTileStats.cycle;
     activeSite = site;
     radarClockSkewMs = Number.isFinite(clockSkewMs) ? clockSkewMs : null;
@@ -1803,6 +1840,125 @@
     return { ok: true, partial: outcome.partial };
   }
 
+  /* ================= kept single-site scans ================= */
+  function paintSiteOpacity() {
+    const o = radarOpacity();
+    const viewing = viewingKeptScan();
+    if (siteLayer) siteLayer.setOpacity(viewing ? 0 : o);
+    siteHistory.forEach((entry, i) => entry.layer.setOpacity(viewing && i === siteHistIdx ? o : 0));
+  }
+
+  // Called at the commit of a new scan, while frameEpoch/activeSite still
+  // describe the outgoing layer. Returns true when the layer was kept.
+  function keepSiteScan(lyr, nextSite, nextEpoch) {
+    if (!keepSiteHistory || lyr !== siteLayer || !activeSite || frameEpoch == null) return false;
+    if (activeSite.site !== nextSite.site || frameEpoch === nextEpoch) return false;
+    // Only a layer that was committed as verified imagery is a scan.
+    if (lyr._wxAcceptedCycle == null) return false;
+    if (typeof lyr.holdTiles === 'function') lyr.holdTiles();
+    lyr.setOpacity(0);
+    siteHistory.push({ layer: lyr, epoch: frameEpoch, site: activeSite.site });
+    const map = WX.mapview.map;
+    while (siteHistory.length > SITE_HISTORY_MAX) {
+      const oldest = siteHistory.shift();
+      if (map) map.removeLayer(oldest.layer);
+    }
+    siteHistNote = '';
+    return true;
+  }
+
+  // Removes every kept scan. When one was on screen and the live scan is
+  // still there, the live scan comes back with its own caption and age.
+  function clearSiteHistory(reason) {
+    const map = WX.mapview.map;
+    const had = siteHistory.length > 0;
+    const wasViewing = siteHistIdx != null;
+    for (const entry of siteHistory) if (map) map.removeLayer(entry.layer);
+    siteHistory = [];
+    siteHistIdx = null;
+    siteHistNote = had && reason ? reason : '';
+    if (wasViewing && open && isSiteProduct() && siteLayer) paintSiteView();
+    else renderSiteHistory();
+  }
+
+  function paintSiteView() {
+    if (!open || !isSiteProduct()) { renderSiteHistory(); return; }
+    paintSiteOpacity();
+    if (viewingKeptScan()) {
+      const entry = siteHistory[siteHistIdx];
+      $('histTime').textContent = WX.timeOf(entry.epoch);
+      captionShort(entry.site + ' ' + P().name + ' · ' + WX.timeOf(entry.epoch) + ' · KEPT SCAN, NOT LIVE');
+    } else if (activeSite && frameEpoch != null) {
+      $('histTime').textContent = WX.timeOf(frameEpoch);
+      captionShort(siteCaptionShort(activeSite.site, frameEpoch));
+    }
+    renderAge();
+    renderCosts();       // ends in renderSiteHistory() and renderRefreshState()
+  }
+
+  // dir -1 is earlier, +1 later; stepping past the newest kept scan is Live.
+  function stepSiteHistory(dir) {
+    if (!open || !isSiteProduct() || !siteHistory.length) return;
+    const live = siteHistory.length;
+    const from = siteHistIdx == null ? live : siteHistIdx;
+    const to = Math.max(0, Math.min(live, from + dir));
+    siteHistIdx = to === live ? null : to;
+    paintSiteView();
+  }
+
+  function siteHistoryLive() {
+    if (siteHistIdx == null) return;
+    siteHistIdx = null;
+    paintSiteView();
+  }
+
+  // §5.7a: read strictly. Turning it on spends nothing; turning it off
+  // releases every kept layer.
+  function setKeepSiteHistory(on) {
+    keepSiteHistory = on === true;
+    WX.store.set('radarSiteHistory', keepSiteHistory);
+    const toggle = $('siteHistoryToggle');
+    if (toggle) toggle.checked = keepSiteHistory;
+    if (!keepSiteHistory) clearSiteHistory('');
+    else renderSiteHistory();
+    renderCosts();
+  }
+
+  // The label is a status region: rewrite only on change.
+  function setStatusText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+
+  function renderSiteHistory() {
+    const row = $('siteHistRow');
+    if (!row) return;
+    const show = keepSiteHistory && open && isSiteProduct();
+    row.hidden = !show;
+    if (!show) { setStatusText($('siteHistLabel'), ''); return; }
+    const n = siteHistory.length;
+    const viewing = viewingKeptScan();
+    $('siteHistPrevBtn').disabled = !n || (viewing && siteHistIdx === 0);
+    $('siteHistNextBtn').disabled = !viewing;
+    $('siteHistLiveBtn').disabled = !viewing;
+    let text;
+    if (viewing) {
+      // The time is the source's own scan time, kept from when it was live;
+      // its age is in the readout and on-map strip, from the source clock.
+      const entry = siteHistory[siteHistIdx];
+      text = 'Kept scan ' + (siteHistIdx + 1) + ' of ' + n + ' · ' + entry.site + ' scan ' +
+        WX.timeOf(entry.epoch) + ' · NOT LIVE. Already-loaded tiles only, nothing re-downloaded. ' +
+        'Auto-refresh waits for Live.';
+    } else if (!siteLayer || frameEpoch == null) {
+      text = 'No scan on screen to keep.';
+    } else if (n) {
+      text = 'Live · scan ' + WX.timeOf(frameEpoch) + ' · ' + n + ' earlier scan' + (n === 1 ? '' : 's') +
+        ' kept (up to ' + SITE_HISTORY_MAX + '). Stepping back is free.';
+    } else {
+      text = 'Live · scan ' + WX.timeOf(frameEpoch) + ' · no earlier scans kept yet. Each newer scan ' +
+        'drawn this session keeps the one before it.';
+    }
+    if (siteHistNote && !viewing) text += ' ' + siteHistNote;
+    setStatusText($('siteHistLabel'), text);
+  }
+
   // Shared exit for "we are not going to draw a layer". Always tears the old
   // layer down first: leaving the previous site's tiles up while the caption
   // says something else is how you misread a storm.
@@ -1810,6 +1966,7 @@
     const map = WX.mapview.map;
     if (!map) return;
     if (siteLayer) { map.removeLayer(siteLayer); siteLayer = null; }
+    clearSiteHistory('');
     clearSiteMarker();
     frameEpoch = null;
     radarClockSkewMs = null;
@@ -1904,6 +2061,9 @@
     if (!map0) return true;
     setTimelineEnabled(false);   // the source publishes one scan; there is nothing to scrub
     stopHistPlay();
+    // Any load of the site product is an explicit request for the newest
+    // scan, so a kept scan being viewed gives way to the live one first.
+    siteHistoryLive();
     dropFrameLayers(null);
     if (opts && opts.fit && map0.getZoom() > SITE_VIEW_ZOOM) map0.setZoom(SITE_VIEW_ZOOM);
 
@@ -2209,6 +2369,7 @@
     dropFrameLayers(null);
     if (siteLayer && WX.mapview.map) WX.mapview.map.removeLayer(siteLayer);
     siteLayer = null;
+    clearSiteHistory('');
     clearSiteMarker();
     frameEpoch = null;
     radarClockSkewMs = null;
@@ -2306,6 +2467,10 @@
     const live = () => open && !stale(gen) && !!WX.mapview.map;
     try {
       if (isSiteProduct()) {
+        // A kept scan is on screen by the user's choice. Replacing it, or
+        // buying a new scan behind it, would be the poll overriding them;
+        // Live resumes checking on the next tick.
+        if (viewingKeptScan()) return true;
         const code = P().code;
         // No activeSite means the last attempt found nothing live; re-run the
         // full resolve so a site coming back online is picked up.
@@ -2430,6 +2595,7 @@
     if (PRODUCTS[key].kind === 'site') {
       if (siteLayer && map) map.removeLayer(siteLayer);
       siteLayer = null;
+      clearSiteHistory('');
       clearSiteMarker();
       activeSite = null;
       siteUnconfirmed = false;
@@ -2883,6 +3049,10 @@
       $('radarAutoInterval').onchange = () => { if ($('radarAutoToggle').checked) syncPoller(); };
       $('radarAdaptToggle').onchange = syncPoller;
       $('radarSaverToggle').onchange = () => setDataSaver($('radarSaverToggle').checked);
+      $('siteHistoryToggle').onchange = () => setKeepSiteHistory($('siteHistoryToggle').checked);
+      $('siteHistPrevBtn').onclick = () => stepSiteHistory(-1);
+      $('siteHistNextBtn').onclick = () => stepSiteHistory(1);
+      $('siteHistLiveBtn').onclick = siteHistoryLive;
 
       WX.on('map:click', onMotionClick);
 
@@ -2890,6 +3060,13 @@
       // view. Dropping them here, before Leaflet asks them for tiles, is the
       // difference between one frame's worth of traffic and thirteen.
       WX.on('map:viewchange', () => {
+        // Kept scans are tile layers for the old view; held, they would show
+        // gaps, and released they would fetch the source's newest scan.
+        if (siteHistory.length) {
+          clearSiteHistory('Kept scans were cleared because the map moved: a kept scan is a tile layer ' +
+            'and would have to re-download for the new view, and the source would send its latest scan, ' +
+            'not the one kept.');
+        }
         if (!isFrameProduct() || frameLayers.size < 2) return;
         stopHistPlay();
         // frameIdx belongs to the newest metadata array and can already name a
@@ -3040,6 +3217,8 @@
             : 'composite generation · ' + WX.timeOf(frameEpoch));
         } else if (isSiteProduct() && activeSite && frameEpoch != null) {
           captionShort(siteCaptionShort(activeSite.site, frameEpoch));
+          if (viewingKeptScan()) paintSiteView();
+          else renderSiteHistory();
         }
       });
 
@@ -3077,6 +3256,8 @@
       // selected while every quote on screen described the expensive ones.
       dataSaver = WX.store.bool('radarDataSaver', false);
       $('radarSaverToggle').checked = dataSaver;
+      keepSiteHistory = WX.store.bool('radarSiteHistory', false);
+      $('siteHistoryToggle').checked = keepSiteHistory;
       $('loopLenSelect').value = String(loopLen);
 
       setChrome(false);
@@ -3117,6 +3298,10 @@
   WX.test = WX.test || {};
   WX.test.settleSelection = settleSelection;
   WX.test.radarDataSaver = () => dataSaver;
+  WX.test.radarSiteHistory = () => ({
+    count: siteHistory.length, index: siteHistIdx, epochs: siteHistory.map(e => e.epoch),
+    max: SITE_HISTORY_MAX, keep: keepSiteHistory
+  });
   WX.test.radarTileUrl = frameTileUrl;
   WX.test.radarProductSourceKey = productSourceKey;
   WX.test.radarProductTileBytes = productTileBytes;

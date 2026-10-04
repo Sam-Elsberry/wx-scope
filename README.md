@@ -255,6 +255,22 @@ spotting rotation. Also one scan only.
 Both single-site products offer a picker of nearby sites, and walk outward
 automatically if the nearest one isn't publishing.
 
+**Keep earlier single-site scans** (Radar settings, off by default): scans
+already drawn this session are kept to step back through, up to 30, oldest
+dropped. A scan is only kept once a newer one of the same site replaces it
+(from auto-refresh or **Refresh radar**), so turning this on buys nothing by
+itself. Use ← / → to step and **Live** to return; stepping costs nothing,
+because a kept scan is the tile layer that was already drawn and the app never
+lets it download again (IEM has no archive to ask: any re-download would be
+the *current* scan under the old time). Part of a kept scan that was never
+loaded stays blank. While you look at a kept scan the caption, the readout and
+the map strip say **kept scan, not live**, with the source's scan time and its
+age "back"; automatic refresh waits until you press Live, and Refresh radar
+returns to Live first. Moving the map clears kept scans, for the same reason
+it drops loop frames: a kept scan is a tile layer and would re-download for the
+new view. Switching product or site, hiding radar, or turning the option off
+clears them too.
+
 Both need IEM's own clock, and IEM does not let a browser read it: it sends an
 HTTP `Date` header but does not expose it to cross-origin JavaScript. So the
 small (~150 B) "what is the latest scan" request goes through `serve.py`, which

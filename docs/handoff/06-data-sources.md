@@ -23,6 +23,9 @@ Every one of these cost real debugging time. None is obvious from the docs.
   *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
   but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
   different rendering path and a per-frame cost this app can't justify.
+  The "keep earlier single-site scans" option exists because of this: it keeps
+  the layer already drawn rather than asking IEM for history, and holds it so
+  it can never re-fetch: the tile name `-0` always means the current scan.
 - **Its clock is not readable from a browser, so the metadata goes through
   `serve.py`** (#38). `ridge/<SITE>/<CODE>_0.json` sends `Date` and
   `Access-Control-Allow-Origin: *` but no `Access-Control-Expose-Headers`
