@@ -60,13 +60,22 @@
   }
 
   /* ---------- transient status ---------- */
-  let toastTimer = null;
+  let toastTimer = null, toastShowTimer = null;
   WX.toast = function (text) {
+    // The node stays rendered (only faded out) so its live region is in the
+    // accessibility tree when the text changes; the text is set after a tick.
     const el = $('toast');
-    el.textContent = text;
-    el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+    clearTimeout(toastShowTimer);
+    el.textContent = '';
+    toastShowTimer = setTimeout(() => {
+      el.textContent = text;
+      el.classList.remove('toast-off');
+    }, 30);
+    toastTimer = setTimeout(() => {
+      el.classList.add('toast-off');
+      el.textContent = '';
+    }, 3200);
   };
 
   /* ---------- the situation summary ----------
@@ -401,10 +410,21 @@
       (info.scope === 'today'
         ? 'It clears at midnight, or raise the cap and any polling you had on starts again.'
         : 'Reset the counter or raise the cap and any polling you had on starts again.');
+    announceCap($('capNote').textContent);
     reconcileOfflineControl();
   }
 
+  // The capNote lives inside a closed <details>, which is not rendered and so
+  // not announced; this always-rendered sr-only node carries the news.
+  function announceCap(text) {
+    const el = $('capAnnounce');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = text; }, 30);
+  }
+
   function onCapCleared() {
+    announceCap('Data cap cleared. Automatic checks can run again.');
     $('capNote').className = 'note';
     $('capNote').textContent = CAP_NOTE_IDLE;
     initServiceWorker();
