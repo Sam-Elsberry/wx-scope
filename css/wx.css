@@ -631,7 +631,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .sun-state{margin-left:auto;font-size:11.5px;color:var(--text-3);}
 .sun-state.dark{color:var(--blue);}
 
-.forecast{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:10px;}
+.forecast{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:10px;max-height:50vh;overflow-y:auto;}
 .fc-row{display:flex;align-items:baseline;gap:10px;padding:4px 0;font-size:12px;}
 .fc-when{flex:none;width:78px;color:var(--text-3);}
 .fc-temp{flex:none;width:44px;color:var(--text);}

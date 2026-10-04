@@ -176,7 +176,11 @@ Every one of these cost real debugging time. None is obvious from the docs.
   without bumping `META_VERSION` still strands old cache shapes.
 - Measured payloads, gzipped, as `Content-Length` reports them: alerts 2.6 KB,
   forecast 1.3 KB, hourly forecast 4.7 KB. The forecast button used to claim
-  ~7 KB, overstating it fivefold — measure before you quote.
+  ~7 KB, overstating it fivefold — measure before you quote. The forecast
+  response always carried every period (normally 14 day/night); the panel now
+  shows all of them (validated up to 16, `FORECAST_MAX_PERIODS`) instead of the
+  first four, so the transfer and its estimate are unchanged. Forecast periods
+  are held in memory only: no cache shape or `localStorage` key is involved.
 - `/points` carries `timeZone`. It is the only free source of the location's
   zone, and it arrives in a response the app was already paying for.
 

@@ -166,7 +166,10 @@ work, and any restyle should keep them. The full reasoning is at the top of
   counted (*1 below Severe*) rather than drawn as clear. Changing it repaints
   what has already been downloaded and never re-checks.
 - **Forecast and hourly** — the first Show is priced; Hide/Show afterwards is
-  free, and Refresh is a separate priced action. Every period carries its date
+  free, and Refresh is a separate priced action. The forecast lists every period
+  NWS returns (normally 14 day/night periods) with its detailed text and chance
+  of precipitation, scrolling inside the panel; the download is the same size as
+  before. Every period carries its date
   and the forecast's issue/retrieval provenance, expired periods are marked, and
   a unit change keeps a hidden strip hidden. Hourly cells open a keyboard-
   reachable detail with the chance of precipitation.
@@ -413,7 +416,7 @@ rendered images and reporting a number nobody could stand behind.
 | --- | --- | --- |
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
 | Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
-| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
+| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in. The full extended forecast: all 14 day/night periods with NWS's detailed text and chance of precipitation; units follow the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |

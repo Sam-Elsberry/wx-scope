@@ -30,6 +30,9 @@
   const META_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
   const META_CACHE_MAX = 24;
   const HOURLY_HOURS = 12;
+  // NWS /forecast returns up to 14 day/night periods in the one response we already
+  // pay for; 16 is a sanity ceiling, not a display cap. Nothing is persisted.
+  const FORECAST_MAX_PERIODS = 16;
   // An observation stamped further ahead than this is not "perfectly current",
   // it is wrong, and clamping its age to zero said the opposite.
   const OBS_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -791,7 +794,7 @@
       const payload = await r.json();
       if (!here()) { abandonedForMapping('The ' + label.toLowerCase(), samePlace); return; }
       const props = payload && payload.properties;
-      const periods = validatedPeriods(props && props.periods, isForecast ? 4 : HOURLY_HOURS, !isForecast);
+      const periods = validatedPeriods(props && props.periods, isForecast ? FORECAST_MAX_PERIODS : HOURLY_HOURS, !isForecast);
       if (!periods) throw new Error('malformed or empty ' + label.toLowerCase() + ' response');
       const record = productRecord(props, r);
       clearRemapBlock(key, kind);
@@ -998,11 +1001,13 @@
     replaceContent('forecastBox', periods.map(p => {
       const shown = forecastTemp(p.temperature, p.temperatureUnit);
       const expired = Date.parse(p.endTime) <= productNow(forecastRecord);
+      const pop = precipitation(p);
       return '<div class="fc-row' + (expired ? ' expired' : '') + '">' +
         '<span class="fc-when">' + WX.escapeHtml(p.name + ' · ' + periodDate(p)) +
           (expired ? ' · Expired' : '') + '</span>' +
         '<span class="fc-temp">' + WX.escapeHtml(shown || 'n/a') + '</span>' +
-        '<span class="fc-what">' + WX.escapeHtml(p.detailedForecast || p.shortForecast) + '</span>' +
+        '<span class="fc-what">' + WX.escapeHtml(p.detailedForecast || p.shortForecast) +
+          (pop === null ? '' : ' Chance of precipitation: ' + pop + '%.') + '</span>' +
       '</div>';
     }).join(''));
     $('forecastBox').hidden = !forecastVisible;
@@ -1280,6 +1285,8 @@
     return shown;
   };
   WX.test.renderSunLine = renderSun;
+  WX.test.validatedPeriods = validatedPeriods;
+  WX.test.forecastMaxPeriods = FORECAST_MAX_PERIODS;
   WX.test.observationAge = observationAge;
   WX.test.observationAgeText = observationAgeText;
   WX.test.conditionsResponseSkew = responseSkew;

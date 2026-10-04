@@ -95,6 +95,7 @@ function main() {
 
   // Same order as tests/verify.ps1.
   const nodeTests = [
+    ['forecast-periods.test.js', 'Extended forecast period regression failed'],
     ['shell-accounting.test.js', 'Offline-shell reservation accounting regression failed'],
     ['sw-install.test.js', 'Service-worker regression test failed'],
     ['selftest-bootstrap.test.js', 'Self-test worker bootstrap regression test failed'],
