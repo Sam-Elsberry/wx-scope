@@ -468,6 +468,14 @@ function harness(options = {}) {
     'Checked 1 saved place: 1 with alerts, 0 with no active NWS alerts.',
     'a completed saved-place check was never announced');
 
+  // #50: the row must age itself. Past the warning's end the sweep repaints it
+  // as clear, with no new fetch.
+  watch.setNow(fastClientNow + 31 * 60 * 1000);
+  watch.tick();
+  assert.doesNotMatch(watch.elements.get('watchList').innerHTML, /Tornado Warning/,
+    'an expired warning stayed on the saved-place row');
+  assert.match(watch.elements.get('watchList').innerHTML, /watch-clear/);
+
   const malformedWatch = harness({
     savedPlaces: () => [{ name: 'Home', lat: 41, lon: -76 }],
     trackedFetch: async () => response({ features: {} })

@@ -824,6 +824,7 @@
     renderCountdowns();
     renderMeta();
     renderUrgent();
+    if (watchRows.length && watchSignature() !== watchSig) renderWatchRows();
     const now = alertNow();
     const nowExpired = new Set(features.filter(f => isExpired(f, now)));
     if (nowExpired.size === expiredFeatures.size &&
@@ -1041,9 +1042,16 @@
      filter repaints what is already in hand and must never re-run a paid
      request. `watchRows` holds every alert the check returned, and filtering
      happens only on the way to the screen. */
-  function shownList(row) {
-    return (row && !row.error && row.list ? row.list : []).filter(watchPasses);
+  // Expiry is re-read on every paint (§5.3): a row checked at 16:00 must stop
+  // naming a warning that ended at 16:15 without another paid check.
+  function liveList(row) {
+    return (row && !row.error && row.list ? row.list : []).filter(f => !isExpired(f, clockNow(row.clock)));
   }
+  function shownList(row) {
+    return liveList(row).filter(watchPasses);
+  }
+  let watchSig = '';
+  function watchSignature() { return watchRows.map(r => shownList(r).length + '/' + liveList(r).length).join(','); }
 
   function renderWatchRows() {
     const box = $('watchList');
@@ -1051,11 +1059,12 @@
     if ($('watchFilterRow')) $('watchFilterRow').hidden = !watchRows.length;
     if (!watchRows.length) return;
     box.hidden = false;
+    watchSig = watchSignature();
     box.innerHTML = watchRows.map((r, index) => {
       const shown = shownList(r);
       const top = shown[0];
       const sev = top ? sevOf(top) : null;
-      const buried = (r.error || !r.list ? 0 : r.list.length) - shown.length;
+      const buried = liveList(r).length - shown.length;
       const what = r.error
         ? '<span class="watch-err">Could not check</span><details><summary>Details</summary>' + WX.escapeHtml(r.error) + '</details>'
         : top
