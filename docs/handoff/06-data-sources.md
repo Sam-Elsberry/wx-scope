@@ -179,6 +179,18 @@ Every one of these cost real debugging time. None is obvious from the docs.
   ~7 KB, overstating it fivefold — measure before you quote.
 - `/points` carries `timeZone`. It is the only free source of the location's
   zone, and it arrives in a response the app was already paying for.
+- The `?limit=1` station feature carries `elevation` (`{unitCode: 'wmoUnit:m',
+  value}`); version 4 of the cache stores it, free. Observations also carry an
+  `elevation`, used only as a fallback. Every observation value is
+  `{value, unitCode}` with WMO codes (`wmoUnit:Pa`, `km_h-1`, `degC`, `mm`, `m`,
+  `percent`, `degree_(angle)`); `null` means not reported and is omitted.
+- `barometricPressure` is the METAR **altimeter setting**: station pressure
+  reduced to sea level through the ICAO standard atmosphere. The high/normal/low
+  verdict inverts that reduction to recover station pressure and compares it
+  with ISA at the station's height (±8 hPa). Comparing the sea-level value with
+  ISA at height makes every mountain station "high"; comparing raw station
+  pressure with 1013.25 makes it "low". `seaLevelPressure` (the SLP remark) is
+  the fallback when no altimeter is reported.
 
 **Clocks, across every feed**
 - `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send

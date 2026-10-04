@@ -73,6 +73,27 @@
      The thing you send to someone else who is on the bad connection: what is
      happening here, in text, costing nothing. */
   function situationSummary() {
+    // Every time in this text reads as 24-hour "1430 Hours"; the on-screen
+    // clocks keep the reader's locale format.
+    return WX.withHoursClock(buildSummary);
+  }
+
+  // The station report leads: who measured it, how high they stand, and what
+  // they read. Supplied by WX.conditions.report(), already in current units.
+  function stationReport() {
+    const r = WX.conditions.report ? WX.conditions.report() : null;
+    if (!r) return [];
+    const lines = ['STATION REPORT',
+      'Station: ' + (r.stationName ? r.stationName + ' (' + r.station + ')' : r.station) +
+        (r.city ? ' · ' + r.city : '')];
+    if (r.elevation) lines.push('Elevation: ' + r.elevation);
+    lines.push('Observed: ' + (r.observed ? r.observed + ' — ' : '') + r.age);
+    r.readings.forEach(row => lines.push(row.label + ': ' + row.value));
+    lines.push('');
+    return lines;
+  }
+
+  function buildSummary() {
     const lines = [];
     const where = WX.location.name ||
       (WX.hasLocation() ? WX.state.lat.toFixed(3) + ', ' + WX.state.lon.toFixed(3) : 'no location set');
@@ -85,7 +106,8 @@
     if (zone) lines.push('(' + zone + ')');
     lines.push('');
 
-    const cond = WX.conditions.summary();
+    lines.push.apply(lines, stationReport());
+    const cond = WX.conditions.report ? null : WX.conditions.summary();
     if (cond) lines.push('Now: ' + cond);
     const radar = WX.radar.summary();
     const goes = WX.goes && WX.goes.summary ? WX.goes.summary() : null;
@@ -96,6 +118,9 @@
     lines.push.apply(lines, WX.alerts.summary());
     return lines.join('\n');
   }
+
+  WX.test = WX.test || {};
+  WX.test.situationSummary = situationSummary;
 
   let summaryReturnFocus = null;
   let summaryGeneration = 0;

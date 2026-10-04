@@ -13,7 +13,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 | `radarProduct`, `radarPollSec`, `radarAdapt`, `radarOpacity`, `loopFrames` | Radar preferences. |
 | `radarDataSaver` | Whether the composite is requested at 256px instead of 512px (#17). It decides what every radar tile costs, so it is read through `WX.store.bool` and defaults to `false` — the sharp imagery is the default until the user chooses otherwise (§5.7a). |
 | `goesBand`, `goesSat`, `goesOpacity` | GOES overlay band, optional **manual** East/West override, and opacity. Absence of `goesSat` means automatic longitude policy; a failed refresh must preserve that absence. |
-| `legend`, `townLabels`, `units`, `notify`, `condWithAlerts` | Display preferences. |
+| `legend`, `townLabels`, `units`, `notify`, `condWithAlerts` | Display preferences. `units` (`'imperial'`/`'metric'`) is app-wide: read through `WX.units()`, written by `WX.setUnits()`, which emits `units`. |
 | `basemap` | Whether the street basemap may load at all. Gates the app's most expensive source, so it is read through `WX.store.bool` (§5.7a, §5.10). |
 | `usage` | Read-only migration base for pre-ledger installs. Do not resume whole-record writes. |
 | `usageEpochV2`, `usageBase.<epoch>`, `usageLedger.*` | Current reset generation, immutable compacted base, and additive per-document usage records (§5.8). |
@@ -26,7 +26,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 | `shellUsage.<op>.reserve`, `shellUsage.<op>.receipt.<seq>` | The offline copy's immutable hold and its latest worker receipt. Never in the additive ledger; only the highest sequence is kept, and old settled operations are pruned (§5.9). |
 | `shellUsageReset.<epoch>` | Per-operation spent snapshot taken by a history clear, so pre-clear offline bytes stay out of the new epoch. Only the current epoch's is kept. |
 | `sidebarCollapsed`, `panel.<id>`, `disclosure.<id>` | Panel folding, and the open/closed state of each named settings disclosure (`details.settings[id]`). |
-| `wx.<lat>,<lon>` | Per-location NWS grid point: station, city, **time zone**, forecast URLs and `cachedAt`; expires after seven days. Carries `v` — bump `META_VERSION` when the shape changes. |
+| `wx.<lat>,<lon>` | Per-location NWS grid point: station, station name, city, **time zone**, forecast URLs, station `elevation` (metres from the stations response, or `null`; validated to −500…9000 m) and `cachedAt`; expires after seven days. Carries `v` (currently **4**; v4 added `elevation`, which the pressure verdict needs) — bump `META_VERSION` when the shape changes. A record with any other `v` is deleted on read and the station is re-resolved on the next paid conditions refresh. |
 
 All access is guarded — private browsing throws on `localStorage`.
 

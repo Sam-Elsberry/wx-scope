@@ -1849,10 +1849,18 @@
     renderRefreshState();
   }
 
+  // Distances and speeds follow the app-wide units choice (WX.units). The
+  // fallback only serves test harnesses that load this file without core.js.
+  const distText = km => typeof WX.fmtDistKm === 'function' ? WX.fmtDistKm(km) : Math.round(km) + ' km';
+  const speedText = kmh => typeof WX.fmtSpeed === 'function' ? WX.fmtSpeed(kmh) : Math.round(kmh) + ' km/h';
+  let sitePickerPool = null;
+  let siteAboutFellBack = '';
+
   function populateSitePicker(candidates, selected) {
     const sel = $('siteSelect');
+    sitePickerPool = candidates;
     sel.innerHTML = candidates.map(c =>
-      '<option value="' + c.site + '">' + c.site + ' · ' + Math.round(c.distKm) + ' km</option>').join('');
+      '<option value="' + c.site + '">' + c.site + ' · ' + distText(c.distKm) + '</option>').join('');
     sel.value = selected;
     $('siteRow').hidden = false;
   }
@@ -1878,8 +1886,8 @@
 
   function siteDistanceText(site) {
     return site.distKm > GOOD_DOPPLER_RANGE_KM
-      ? ' (' + Math.round(site.distKm) + ' km away — outside good Doppler range, coverage may be thin or absent)'
-      : ' (' + Math.round(site.distKm) + ' km away)';
+      ? ' (' + distText(site.distKm) + ' away — outside good Doppler range, coverage may be thin or absent)'
+      : ' (' + distText(site.distKm) + ' away)';
   }
 
   function confirmExistingSite(clockSkewMs) {
@@ -1913,7 +1921,7 @@
       const nearest = candidates[0];
       activeSite = null;
       showNoSiteData('No free public single-site radar covers this location (nearest NEXRAD site is ' +
-        (nearest ? nearest.site + ', ' + Math.round(nearest.distKm) + ' km away' : 'none') +
+        (nearest ? nearest.site + ', ' + distText(nearest.distKm) + ' away' : 'none') +
         '). Coverage is the US NEXRAD network only. The composite still works worldwide.');
       return true;
     }
@@ -1972,6 +1980,7 @@
       ? ' ' + resolved.tried.slice(0, -1).join(' and ') + ' had no current scan, so this fell back to the next site.'
       : '';
 
+    siteAboutFellBack = fellBack;
     captionAbout(siteAbout(activeSite.site, far, fellBack));
     return true;
   }
@@ -1987,6 +1996,7 @@
      show you a number it cannot stand behind. */
   let motionMode = false;
   let motionA = null;               // {lat, lon, time}
+  let lastMotion = null;            // {a, b, text}: the result on screen, repainted on a units change
   const MOTION_MIN_KM = 1.5;        // below this the two clicks are the same point
   const MOTION_MISS_KM = 15;        // beyond this it passes to the side rather than over
 
@@ -2027,12 +2037,12 @@
     const d = WX.geo.offsetKm(a.lat, a.lon, b.lat, b.lon);
     const travelled = Math.hypot(d.x, d.y);
     if (travelled < MOTION_MIN_KM) {
-      return { text: 'Those two clicks are within ' + MOTION_MIN_KM + ' km of each other — either the cell ' +
+      return { text: 'Those two clicks are within ' + distText(MOTION_MIN_KM) + ' of each other — either the cell ' +
         'is near-stationary, or the second click missed it. Try again on a clear, distinct feature.' };
     }
     const speedKmh = travelled / (dt / 3600);
     const heading = WX.geo.bearingOf(d.x, d.y);
-    const speedTxt = Math.round(speedKmh) + ' km/h (' + Math.round(speedKmh / 1.609344) + ' mph)';
+    const speedTxt = speedText(speedKmh);
 
     // Where the cell is relative to the user, resolved along and across its track.
     const u = WX.geo.offsetKm(b.lat, b.lon, WX.state.lat, WX.state.lon);
@@ -2045,13 +2055,13 @@
     } else {
       const mins = Math.round(along / speedKmh * 60);
       verdict = across > MOTION_MISS_KM
-        ? 'Closest approach in ~' + mins + ' min, passing about ' + Math.round(across) + ' km to the side.'
+        ? 'Closest approach in ~' + mins + ' min, passing about ' + distText(across) + ' to the side.'
         : 'Reaches you in ~' + mins + ' min if it holds this track and speed.';
     }
 
     return {
       speedKmh: speedKmh, heading: heading, along: along, across: across,
-      label: '~' + heading + ' ' + Math.round(speedKmh) + ' km/h',
+      label: '~' + heading + ' ' + speedText(speedKmh),
       text: 'Approximate cell motion ' + heading + ' at ' + speedTxt + ', using ' +
         WX.fmtAge(dt) + ' between two composite generation times. Constituent radar images can be from ' +
         'different times, so speed and arrival timing are not exact. ' + verdict +
@@ -2083,21 +2093,25 @@
     const a = point.time < motionA.time ? point : motionA;
     const b = point.time < motionA.time ? motionA : point;
     const result = describeMotion(a, b);
+    lastMotion = result.speedKmh ? { a: a, b: b, text: result.text } : null;
     $('motionOut').textContent = result.text;
 
-    if (result.speedKmh) {
-      WX.mapview.drawMotion(a, b, result.label);
-      if (result.along > 0) {
-        // Extend the track ahead by exactly the distance the text claims is
-        // left to cover, so the dotted line on screen ends where the sentence
-        // does rather than at some arbitrary length.
-        const d = WX.geo.offsetKm(a.lat, a.lon, b.lat, b.lon);
-        const len = Math.hypot(d.x, d.y);
-        WX.mapview.drawProjection(b, WX.geo.movedBy(b.lat, b.lon,
-          d.x / len * result.along, d.y / len * result.along));
-      }
-    }
+    paintMotion(a, b, result);
     motionA = null;
+  }
+
+  function paintMotion(a, b, result) {
+    if (!result.speedKmh) return;
+    WX.mapview.drawMotion(a, b, result.label);
+    if (result.along > 0) {
+      // Extend the track ahead by exactly the distance the text claims is
+      // left to cover, so the dotted line on screen ends where the sentence
+      // does rather than at some arbitrary length.
+      const d = WX.geo.offsetKm(a.lat, a.lon, b.lat, b.lon);
+      const len = Math.hypot(d.x, d.y);
+      WX.mapview.drawProjection(b, WX.geo.movedBy(b.lat, b.lon,
+        d.x / len * result.along, d.y / len * result.along));
+    }
   }
 
   /* ================= open / close / refresh ================= */
@@ -3025,6 +3039,24 @@
             // in it are both about where you are, not about the imagery.
             if (frameEpoch != null) caption(satCaptionShort(frameEpoch), satAbout());
           }
+        }
+      });
+
+      // One app-wide units choice: repaint every distance and speed this
+      // module printed — site picker, site caption and a measured motion.
+      WX.on('units', () => {
+        if (sitePickerPool && !$('siteRow').hidden) {
+          const selected = $('siteSelect').value;
+          populateSitePicker(sitePickerPool, selected);
+        }
+        if (open && isSiteProduct() && activeSite && !siteUnconfirmed) {
+          captionAbout(siteAbout(activeSite.site, siteDistanceText(activeSite), siteAboutFellBack));
+        }
+        if (lastMotion && $('motionOut').textContent === lastMotion.text) {
+          const result = describeMotion(lastMotion.a, lastMotion.b);
+          lastMotion.text = result.text;
+          $('motionOut').textContent = result.text;
+          paintMotion(lastMotion.a, lastMotion.b, result);
         }
       });
 

@@ -616,7 +616,10 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .cond-temp{font-size:34px;font-weight:600;line-height:1;color:var(--text);letter-spacing:-.02em;}
 .cond-text{font-size:13px;color:var(--text-2);}
 .cond-feels{margin-top:5px;font-size:12px;color:var(--text-3);}
-.cond-bits{margin-top:9px;font-size:12px;line-height:1.7;color:var(--text-2);}
+.cond-rows{margin:9px 0 0;font-size:12px;line-height:1.55;color:var(--text-2);}
+.cond-rows>div{display:grid;grid-template-columns:minmax(9.5em,auto) 1fr;gap:10px;}
+.cond-rows dt{color:var(--text-3);}
+.cond-rows dd{margin:0;color:var(--text-2);}
 
 /* Daylight. Costs nothing and needs nothing, so it sits above the reading you
    have to pay for rather than inside it. */

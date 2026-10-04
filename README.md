@@ -170,6 +170,24 @@ work, and any restyle should keep them. The full reasoning is at the top of
   and the forecast's issue/retrieval provenance, expired periods are marked, and
   a unit change keeps a hidden strip hidden. Hourly cells open a keyboard-
   reachable detail with the chance of precipitation.
+- **Current conditions** show everything the station reports, one labelled
+  row each: present weather, wind and gusts, dew point, humidity, pressure,
+  visibility, sky cover by layer, 24-hour high/low, precipitation totals (last
+  hour, 3 and 6 hours, as reported) and the station's elevation. A reading the
+  station did not send is left out rather than shown as 0. The note under the
+  readings names the station in full, e.g. *Denver International Airport
+  (KDEN)*.
+- **Pressure** is always given in both inHg and bar (*29.92 inHg / 1.013 bar*),
+  followed by *high*, *normal* or *low*. That word compares the reading with
+  the standard atmosphere at the station's own elevation (±8 hPa), so a
+  mountain station is not permanently "low".
+- **Units** are one choice for the whole app. The °F/°C button in Current
+  conditions also switches wind, visibility, precipitation, heights, storm-motion
+  speed and radar-site distances between imperial and metric.
+- **Situation summary** (`S`) leads with a station report — name, ID, elevation
+  above sea level in the current units, and every reading — and prints times
+  as 24-hour `XXXX Hours` (e.g. *1430 Hours CDT*). The on-screen clocks keep
+  your usual format.
 - **Layers menu** — a familiar control in the map's lower-left corner holds the
   street map, radar and optional GOES cloud overlay. Radar and GOES can be on
   alone or together, with GOES beneath radar. Secondary playback and opacity
@@ -412,7 +430,7 @@ rendered images and reporting a number nobody could stand behind.
 | What | Where | Notes |
 | --- | --- | --- |
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
-| Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
+| Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. The station's name and elevation come from the same stations response, at no extra cost. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
