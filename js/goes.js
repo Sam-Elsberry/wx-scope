@@ -667,14 +667,18 @@
           key: 'goes',
           label: 'satellite clouds',
           quote() {
-            if (!open || !layer) return null;
+            // #57: a first load or refresh still fetching its candidate is
+            // spending on this view too, so it is priced while it loads.
+            if (!(open && layer) && !(requested && loading && pendingLayer)) return null;
             const selected = config();
             const tiles = tilesForView(selected.nativeZoom);
             const mean = typeof WX.tileMeanBytes === 'function'
               ? WX.tileMeanBytes('gibs') : selected.tileBytes;
             return { expected: tiles * mean, ceiling: estimatedCost().bytes };
           },
-          targets() { return layer ? [layer] : []; },
+          // #57: the pending candidate is on the map and requesting tiles before it
+          // commits, so a gesture during a GOES open or refresh must hold it too.
+          targets() { return [layer, pendingLayer].filter(Boolean); },
           onHoldChange() { renderStatus(); }
         });
       }
