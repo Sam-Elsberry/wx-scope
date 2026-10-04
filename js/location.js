@@ -181,6 +181,11 @@
     // A successful explicit choice owns the location. A GPS request already
     // in flight must not replace it when its callback eventually arrives.
     if (source !== 'gps') gpsSeq++;
+    // Choosing the place already selected is not a move (#51): every
+    // `location` listener treats the event as "new place, forget everything",
+    // which would wipe a live alert list for a point that did not change.
+    const same = Number.isFinite(WX.state.lat) && Number.isFinite(WX.state.lon) &&
+      WX.state.lat === la && WX.state.lon === lo;
     WX.state.lat = la;
     WX.state.lon = lo;
     placeName = locationName(opts.name);
@@ -201,7 +206,15 @@
     if (opts.persist !== false) {
       WX.store.set('location', { lat: la, lon: lo, source: source, name: placeName });
     }
-    WX.emit('location', { lat: la, lon: lo, source: source, name: placeName });
+    if (same) {
+      // Label and persisted record are updated above; just bring the map back
+      // to the place without resetting any module's data.
+      const m = WX.mapview && WX.mapview.map;
+      if (m) m.setView([la, lo], m.getZoom());
+      refreshShareButton();
+    } else {
+      WX.emit('location', { lat: la, lon: lo, source: source, name: placeName });
+    }
 
     // Naming is deliberately separate. Sending precise coordinates to a third
     // party is never an automatic consequence of GPS, a pin, restore, or typing.

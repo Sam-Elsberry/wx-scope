@@ -480,6 +480,18 @@ async function flush(count = 8) {
   assert.strictEqual(invalidSourceRestore.stored.get('location').source, 'saved',
     'invalid restored source was not normalized in persistence');
 
+  // #51: choosing the place already selected must not emit `location`
+  // (listeners reset alerts/conditions), but still updates the label.
+  const same = boot({ storage: { location: { lat: 35, lon: -97, source: 'manual', name: null } } });
+  let moves = 0;
+  same.WX.on('location', () => { moves++; });
+  same.WX.location.set(35, -97, 'saved', { name: 'Home' });
+  assert.strictEqual(moves, 0, 'same-place choice emitted location');
+  assert.strictEqual(same.$('locSourceTag').textContent, 'saved');
+  assert.strictEqual(same.stored.get('location').name, 'Home');
+  same.WX.location.set(36, -97, 'saved', { name: 'Elsewhere' });
+  assert.strictEqual(moves, 1, 'real move did not emit location');
+
   console.log('PASS location GPS/search races, strict saved places, schema-safe geocoding, and proxy policy');
 })().catch(e => {
   console.error('FAIL ' + e.message);
