@@ -80,7 +80,7 @@ tightly around the invariants above.
 | A known location still said “Set a location” | Alerts initialized from event timing rather than current location state (D22) |
 | Importing `serve.py` parsed a tool's unrelated arguments | CLI parsing ran at module import instead of under `main()` (D23) |
 | `run.cmd` said "install Python 3.7 or newer" with Python 3.11 installed and working | The "no Python" message sat in an `if not defined PY_CMD ( … )` block, and its line `(file://)` had an unescaped `)`. cmd ended the block there, so the rest of the message, `pause` and `exit /b 1` ran even after Python was found. The parentheses are gone, and `server-hardening` now rejects an unescaped parenthesis in any echo inside a block |
-| An occupied port could open an unrelated page | `run.cmd` launched the browser before bind; `serve.py --open-browser` now owns the post-bind launch (D24) |
+| An occupied port could open an unrelated page | `run.cmd` launched the browser before bind; `serve.py --open-browser` now owns the post-bind launch (D24). `run.cmd` no longer opens a browser at all; `--open-browser` keeps the post-bind rule |
 | Two overlapping history clears erased usage recorded after the newer one | `clearHistory()` pruned against its own captured epoch instead of re-reading the current one (E01) |
 | Every reload stranded one permanent usage ledger key where Web Locks are absent | The fallback owner was random per document; it is now the tab's sessionStorage identity, with dead records collected (E02) |
 | One hung shell asset disabled the offline button until a reload | Neither the worker's fetch loop nor the page's install promise had any deadline or recovery path (E03) |

@@ -21,6 +21,13 @@ pass-through that gives single-site radar IEM's clock (#38, §6); any other
 server 404s it and single-site radar is refused. That route stays stdlib-only
 and 3.7-compatible like the rest of the file.
 
+`run.cmd` does not open a browser (the user opens `http://localhost:8777`
+themselves); `serve.py --open-browser` still opens one, after a successful
+bind. If a crashed server is still holding the port, `free-port.cmd [port]`
+force-stops whatever process is listening on it (Windows PowerShell
+`Get-NetTCPConnection`/`Stop-Process`), so use it only for a leftover
+WX-SCOPE server.
+
 `serve.py` needs **Python 3.7 or newer**, and `run.cmd` checks both of its
 interpreter branches against that floor. Keep it that way: 3.9-only niceties
 like `str.removeprefix` cost an old laptop its reloads and say nothing about

@@ -11,9 +11,10 @@ installable web app (PWA), not a native one; see
 ## Running it
 
 **Easiest.** Double-click `run.cmd`. It serves this folder on
-`http://localhost:8777`, opens your browser at it, and stops on Ctrl+C. If
-the listening socket cannot bind, it reports the error and does not open a
-browser. It prefers `python`, falls back to the Windows `py -3` launcher, and shows the
+`http://localhost:8777` and stops on Ctrl+C. It does not open a browser: open
+that address in whichever browser you want. If the listening socket cannot
+bind, it reports the error; `free-port.cmd` force-stops whatever is still
+holding the port (use it only for a leftover WX-SCOPE server). It prefers `python`, falls back to the Windows `py -3` launcher, and shows the
 actual interpreter error if neither can start the server.
 
 **By hand.** Same thing, from a terminal in this folder:
@@ -73,7 +74,8 @@ one-folder-of-scripts convention is still the point.
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
 | `sw.js` | Offline app shell. |
 | `selftest.html`, `tests/` | Deterministic browser checks plus Node/Python lifecycle, service-worker, accounting, radar, satellite/solar, and server-hardening regressions. No upstream requests. |
-| `run.cmd` | Double-click launcher: serves the folder and opens a browser. |
+| `run.cmd` | Double-click launcher: serves the folder. It does not open a browser; `serve.py --open-browser` still can. |
+| `free-port.cmd` | Double-click to force-stop whatever is listening on port 8777 (or the port given as an argument). |
 | `manifest.webmanifest`, `icons/` | Install metadata and app icons. |
 | `vendor/` | MapLibre GL 5.24.0 (BSD-3-Clause), with retained licence file. Leaflet and the Leaflet-MapLibre binding were removed in #22. |
 
