@@ -1082,6 +1082,14 @@ window.WX = window.WX || {};
     return url ? newTileOccurrence(url, true) : null;
   };
 
+  // A caller that can show the request was cancelled before it transferred
+  // anything (#56) drops its pending occurrence instead of charging the
+  // fallback. No-op once charged. Never use this for a request that may have
+  // completed: an unproven request must still be charged (§5, never undercount).
+  WX.cancelTileOccurrence = function (id) {
+    if (id) discardTileOccurrence(id);
+  };
+
   function timingKey(entry) {
     if (!entry || !entry.name) return null;
     const start = Number(entry.startTime);
