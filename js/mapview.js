@@ -298,7 +298,7 @@
 
   /* ---------- map lifecycle ---------- */
   const BASEMAP_SOURCE = 'openmaptiles';
-  let basemapSourceReady = false;     // the TileJSON arrived and the source loaded once
+  let basemapSourceReady = false;     // the current build's TileJSON arrived and its source loaded (reset per build)
 
   /* The basemap is the OpenFreeMap vector source plus the local style layers,
      added to the one MapLibre map in the basemap pane (below satellite, radar
@@ -309,6 +309,9 @@
   function createBaseLayer() {
     if (!map) return false;
     if (baseLayer) return true;
+    // Each build is a fresh source; "loaded once" must not carry over from an
+    // earlier one, or a failed rebuild leaves a black map still marked on (#59).
+    basemapSourceReady = false;
     try {
       const glMap = map.getMaplibreMap();
       // MapLibre normalizes a style object in place, and this basemap is
@@ -362,7 +365,10 @@
   // explicit unavailable surface rather than a silent dark map.
   function watchBasemap(glMap) {
     glMap.on('data', event => {
-      if (event && event.sourceId === BASEMAP_SOURCE && event.isSourceLoaded) basemapSourceReady = true;
+      if (event && event.sourceId === BASEMAP_SOURCE && event.isSourceLoaded) {
+        basemapSourceReady = true;
+        baseErrorShown = false;   // a build succeeded; the next failure may toast again
+      }
       for (const timing of (event && event.resourceTiming) || []) {
         WX.recordTileTiming(timing, true);
       }

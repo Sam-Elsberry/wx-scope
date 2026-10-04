@@ -387,6 +387,18 @@ WX.mapview.ensure();
     throw new Error('asynchronous renderer startup failure exposed a black surface');
   }
 
+  // #59: a rebuild after a successful first load must not inherit "ready".
+  // Load OK, pan (drops the basemap), rebuild, then the new source errors.
+  WX.mapview.setBasemapEnabled(true);
+  glHandlers.data({ sourceId: 'openmaptiles', isSourceLoaded: true });
+  mapHandlers.movestart();
+  mapHandlers.moveend();
+  glHandlers.error({ sourceId: 'openmaptiles' });
+  if (basemapGate.hidden || !/unavailable/.test(element('basemapGateTitle').textContent) ||
+      element('basemapStateTag').textContent !== 'unavailable') {
+    throw new Error('a failed basemap rebuild after a good load left the black map still "on"');
+  }
+
   console.log('PASS strict alert geometry, offline places-index town labels, ' +
     'and priced/cap-aware basemap loading');
 })().catch(error => {
