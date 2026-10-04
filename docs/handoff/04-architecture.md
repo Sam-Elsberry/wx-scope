@@ -28,6 +28,13 @@ only valid for a known location.
 they register their paid layers during their own setup, and its
 `map:viewchange` listener has to run after radar's own frame teardown so it
 holds the layers that actually survive the gesture.
+A share link (`#lat=..&lon=..&product=..`, built by `WX.location.shareLink`) is
+applied at the end of `location.initUI()`'s restore step, through `apply()` like
+typed coordinates, and overrides the restored place. It writes only the
+`radarProduct` preference (read later by `radar.initUI()`) and then clears the
+hash with `history.replaceState`. It never opens radar or fetches. A hash-only
+URL is the same navigation for `sw.js` (the fragment is not sent), so the cached
+shell serves it.
 Note the consequence: the `location` event fired by restoring a saved location
 at boot happens *before* later modules have subscribed, which is why
 `conditions.initUI()` also reads the cached grid point directly at the end of

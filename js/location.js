@@ -736,7 +736,82 @@
     else { $('locText').textContent = 'Map picking ended. Location unchanged.'; focusNode($('pinBtn')); }
   }
 
+  /* ---------- share link ----------
+     A hash fragment is never sent to the server, and the link carries only the
+     coordinates (4 dp, about 11 m) and one of the three radar products. Opening
+     it sets the location as if typed in and remembers the product preference;
+     it opens nothing and fetches nothing beyond what opening the app does. */
+  const SHARE_PRODUCTS = ['refl', 'site', 'vel'];
+
+  function buildShareLink(la, lo, product, base) {
+    if (!valid(la, lo)) return null;
+    const p = SHARE_PRODUCTS.indexOf(product) >= 0 ? product : 'refl';
+    return String(base || '').split('#')[0] +
+      '#lat=' + la.toFixed(4) + '&lon=' + lo.toFixed(4) + '&product=' + p;
+  }
+
+  // Returns {lat, lon, product} or null. Strict: every field must be a plain
+  // decimal number, in range; an unknown product falls back to null product.
+  function parseShareHash(hash) {
+    const text = String(hash || '').replace(/^#/, '');
+    if (!text || text.length > 200) return null;
+    const fields = {};
+    for (const part of text.split('&')) {
+      const i = part.indexOf('=');
+      if (i < 1) return null;
+      fields[part.slice(0, i)] = part.slice(i + 1);
+    }
+    const num = v => (typeof v === 'string' && /^-?\d{1,3}(\.\d{1,10})?$/.test(v)) ? Number(v) : NaN;
+    const la = num(fields.lat), lo = num(fields.lon);
+    if (!valid(la, lo)) return null;
+    const product = SHARE_PRODUCTS.indexOf(fields.product) >= 0 ? fields.product : null;
+    return { lat: la, lon: lo, product: product };
+  }
+
+  function refreshShareButton() {
+    const btn = $('shareLocBtn');
+    if (!btn) return;
+    const has = WX.hasLocation();
+    btn.disabled = !has;
+    btn.title = has ? 'Copy a link that reopens this location and radar product'
+      : 'Set a location first; the link carries the location.';
+  }
+
+  async function copyShareLink() {
+    const status = $('shareStatus');
+    if (!WX.hasLocation()) { status.textContent = 'Set a location first.'; return; }
+    const product = WX.store.pick ? WX.store.pick('radarProduct', SHARE_PRODUCTS, 'refl')
+      : WX.store.get('radarProduct', 'refl');
+    const url = buildShareLink(WX.state.lat, WX.state.lon, product, location.origin + location.pathname);
+    if (!url) { status.textContent = 'Could not build a link.'; return; }
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(url);
+      status.textContent = 'Link copied. It holds only the coordinates and radar product.';
+    } catch (e) {
+      status.textContent = 'Could not copy automatically. Select this link: ';
+      const input = document.createElement('input');
+      input.type = 'text'; input.readOnly = true; input.value = url;
+      input.setAttribute('aria-label', 'Link to this view');
+      input.className = 'share-url';
+      status.appendChild(input);
+      input.focus(); input.select();
+    }
+  }
+
+  function applyShareHash() {
+    const parsed = parseShareHash(location.hash);
+    if (!parsed) return;
+    // Same path as typed-in coordinates; persisted like them.
+    if (apply(parsed.lat, parsed.lon, 'manual')) {
+      // Preference only: radar.initUI reads it later and never opens itself.
+      if (parsed.product) WX.store.set('radarProduct', parsed.product);
+    }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+  }
+
   WX.location = {
+    shareLink: { build: buildShareLink, parse: parseShareHash },
     set: apply,
     savedPlaces: savedList,
     get name() { return placeName; },
@@ -870,6 +945,12 @@
         }
       } else if (saved !== null) {
         WX.store.del('location');
+      }
+      applyShareHash();
+      if ($('shareLocBtn')) {
+        $('shareLocBtn').onclick = copyShareLink;
+        WX.on('location', refreshShareButton);
+        refreshShareButton();
       }
       $('geocodeNote').textContent = geocoding
         ? 'Search is available.'

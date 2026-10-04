@@ -1195,3 +1195,4 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
   .hourly-row{flex-wrap:wrap;}.hourly-heading{max-width:none;flex-basis:100%;}.hourly-cells{flex-basis:75%;}.hourly-detail{right:8px;bottom:12px;}
   .stage-empty{padding:14px;}.toast{max-width:calc(100% - 24px);white-space:normal;}
 }
+.share-url { width: 100%; box-sizing: border-box; margin-top: 4px; }

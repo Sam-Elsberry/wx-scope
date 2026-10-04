@@ -10,7 +10,7 @@ Everything is in `localStorage` under the `wxscope.` prefix:
 | `alertCache`, `seenAlertIds` | Versioned 6-hour offline alert cache with exact fixed-four query point and bounded clock provenance; ids already announced. |
 | `seenAlertLocation` | The coordinates `seenAlertIds` belongs to; a different place gets a fresh silent baseline. |
 | `alertPoll` | `{on, mins, adapt}` for the alert poller. `on`/`adapt` must be literal booleans (§5.7a). |
-| `radarProduct`, `radarPollSec`, `radarAdapt`, `radarOpacity`, `loopFrames` | Radar preferences. |
+| `radarProduct`, `radarPollSec`, `radarAdapt`, `radarOpacity`, `loopFrames` | Radar preferences. `radarProduct` can also be set at boot by a share-link hash (04); no new key. |
 | `radarDataSaver` | Whether the composite is requested at 256px instead of 512px (#17). It decides what every radar tile costs, so it is read through `WX.store.bool` and defaults to `false` — the sharp imagery is the default until the user chooses otherwise (§5.7a). |
 | `goesBand`, `goesSat`, `goesOpacity` | GOES overlay band, optional **manual** East/West override, and opacity. Absence of `goesSat` means automatic longitude policy; a failed refresh must preserve that absence. |
 | `legend`, `townLabels`, `units`, `notify`, `condWithAlerts` | Display preferences. |
