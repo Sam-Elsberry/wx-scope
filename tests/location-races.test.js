@@ -489,8 +489,20 @@ async function flush(count = 8) {
   assert.strictEqual(moves, 0, 'same-place choice emitted location');
   assert.strictEqual(same.$('locSourceTag').textContent, 'saved');
   assert.strictEqual(same.stored.get('location').name, 'Home');
+  // Wording is kept: checked state did not change on a same-place choice.
+  assert.strictEqual(same.$('locText').textContent, 'Home · weather not checked.');
   same.WX.location.set(36, -97, 'saved', { name: 'Elsewhere' });
   assert.strictEqual(moves, 1, 'real move did not emit location');
+
+  // #51: same place, previously "checked" wording is not flipped; and with no
+  // map yet the same-place path creates it through the public ensure().
+  const checked = boot({ storage: { location: { lat: 35, lon: -97, source: 'manual', name: null } } });
+  checked.$('locText').textContent = 'Home.';
+  let ensured = 0;
+  checked.WX.mapview.ensure = () => { ensured++; return {}; };
+  checked.WX.location.set(35, -97, 'saved', { name: 'Home' });
+  assert.strictEqual(checked.$('locText').textContent, 'Home.', 'same-place flipped to not-checked');
+  assert.strictEqual(ensured, 1, 'same-place with no map did not ensure() it');
 
   console.log('PASS location GPS/search races, strict saved places, schema-safe geocoding, and proxy policy');
 })().catch(e => {
