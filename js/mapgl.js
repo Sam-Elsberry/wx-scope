@@ -163,6 +163,11 @@
       for (const fn of queued) { try { fn(); } catch (e) { setTimeout(() => { throw e; }); } }
       if (this._restoring) {
         this._restoring = false;
+        // The restored style is the snapshot from the moment of loss; any
+        // setOpacity() made while the context was gone was skipped (#58).
+        for (const layer of this._layers) {
+          if (layer instanceof TileLayer) layer.setOpacity(layer._opacity);
+        }
         this.fire('moveend');
         this.fire('zoomend');
       }
@@ -468,7 +473,6 @@
       this._waiters = [];
       for (const w of waiters) w.resolve();
     },
-    get held() { return this._held; },
 
     _gate(signal) {
       if (!this._held) return Promise.resolve();
@@ -577,6 +581,12 @@
         this._end();
       }
     }
+  });
+  // A getter inside Object.assign is evaluated once and copied as a plain
+  // value (undefined); it has to be defined on the prototype itself (#80).
+  Object.defineProperty(TileLayer.prototype, 'held', {
+    get() { return this._held; },
+    configurable: true
   });
 
   function servedFromCache(url) {

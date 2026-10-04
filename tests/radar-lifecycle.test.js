@@ -374,6 +374,27 @@ async function openSatellite(h, epoch, product) {
     assert.strictEqual(h.elements.get('refreshBtn').disabled, false);
   }
 
+  /* #54: a background poll fired while a refresh/switch/reload owns the load
+     generation must do nothing (no fetch, no newGen stealing the load). */
+  {
+    const h = harness();
+    await openComposite(h, [now - 600]);
+    const metadata = deferred();
+    h.setFetcher(() => metadata.promise);
+    const refresh = h.WX.radar.refreshFrame();
+    await until(() => h.fetchUrls.length === 2, 'refresh metadata did not start');
+    const before = h.fetchUrls.length;
+    const polled = h.poll();
+    assert.strictEqual(await Promise.race([polled, new Promise(r => setTimeout(() => r('hung'), 100))]), true,
+      'the poll took the load generation mid-refresh');
+    assert.strictEqual(h.fetchUrls.length, before, 'a poll ran while a refresh was in flight');
+    metadata.resolve(composite([now - 600, now - 300]));
+    await until(() => h.tileLayers.length === 2, 'refresh candidate did not start after the skipped poll');
+    h.settle(h.tileLayers[1], 2, 0);
+    await refresh;
+    assert.strictEqual(h.WX.radar.open, true);
+  }
+
   /* I01 source adapter: the entire location-specific sequence is shared,
      in addition to coalescing individual HEAD requests. */
   {
