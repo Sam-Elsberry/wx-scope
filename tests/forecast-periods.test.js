@@ -23,12 +23,15 @@ const WX = {
   sun: { times() { return {}; }, isDark() { return false; } }, stampOf: String, setTimeZone() {},
   discardResponse() {}, on() {}, emit() {},
   singleFlight: fn => fn,
+  // core.js owns the app-wide units choice; mirror its contract here.
+  units() { return WX.store.pick('units', ['imperial', 'metric'], 'imperial'); },
+  setUnits(next) { WX.store.set('units', next); WX.emit('units', { units: next }); },
   store: { get: (k, f) => store.has(k) ? JSON.parse(store.get(k)) : f, set(k, v) { store.set(k, JSON.stringify(v)); },
     del() {}, keys: () => [], typed: (k, a, f) => f, bool: (k, f) => f === true, pick: (k, a, f) => f, int: (k, a, b, f) => f },
   async trackedFetch() { return { status: 200, ok: true, async json() { return { properties: { periods: served } }; } }; }
 };
 store.set('wx.40.0000,-75.0000', JSON.stringify({
-  v: 3, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA', timeZone: 'America/New_York',
+  v: 4, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA', timeZone: 'America/New_York', elevation: 100,
   forecastUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast',
   hourlyUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast/hourly' }));
 const ctx = { window: { WX }, document: { getElementById: el }, Date, Intl, Math, Number, Object, Array, Set, Map, String, JSON, RegExp, URL, Promise, DOMException, console, setInterval: () => 1, clearInterval() {} };
