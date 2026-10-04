@@ -16,7 +16,7 @@ function element(id) {
   if (!elements.has(id)) {
     const classes = new Set();
     elements.set(id, {
-      id, checked: false, textContent: '', title: '', hidden: false, style: {},
+      id, checked: false, disabled: false, setAttribute() {}, textContent: '', title: '', hidden: false, style: {},
       classList: {
         toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
         contains(name) { return classes.has(name); }

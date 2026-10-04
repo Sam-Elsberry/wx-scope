@@ -129,6 +129,52 @@ window.WX = window.WX || {};
     return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   };
 
+  /* ---------- units ----------
+     One app-wide choice, stored under the existing 'units' key that the °F/°C
+     button has always written. Every surface that prints a temperature, speed,
+     distance or height reads WX.units() at render time and repaints on the
+     `units` event, so a toggle never leaves half the app in the old system. */
+  // Held in memory (read from storage once, on first use) so the toggle still
+  // works when storage refuses the write (private mode, quota): persisting is
+  // best-effort, the choice itself is not.
+  let currentUnits = null;
+  WX.units = () => currentUnits ||
+    (currentUnits = WX.store.pick('units', ['imperial', 'metric'], 'imperial'));
+  WX.setUnits = function (next) {
+    if (next !== 'imperial' && next !== 'metric') return;
+    if (next === WX.units()) return;
+    currentUnits = next;
+    WX.store.set('units', next);
+    WX.emit('units', { units: next });
+  };
+
+  const KM_PER_MI = 1.609344;
+  const finite = v => v != null && v !== '' && Number.isFinite(Number(v));
+
+  WX.fmtSpeed = function (kmh, system) {
+    if (!finite(kmh)) return null;
+    kmh = Number(kmh);
+    return (system || WX.units()) === 'imperial'
+      ? Math.round(kmh / KM_PER_MI) + ' mph' : Math.round(kmh) + ' km/h';
+  };
+
+  // Short distances keep one decimal so "0.6 mi" does not read as "1 mi".
+  WX.fmtDistKm = function (km, system) {
+    if (!finite(km)) return null;
+    km = Number(km);
+    const v = (system || WX.units()) === 'imperial' ? km / KM_PER_MI : km;
+    const unit = (system || WX.units()) === 'imperial' ? ' mi' : ' km';
+    return (Math.abs(v) < 10 ? v.toFixed(1).replace(/\.0$/, '') : String(Math.round(v))) + unit;
+  };
+
+  WX.fmtHeightM = function (m, system) {
+    if (!finite(m)) return null;
+    m = Number(m);
+    return (system || WX.units()) === 'imperial'
+      ? Math.round(m / 0.3048).toLocaleString('en-US') + ' ft'
+      : Math.round(m).toLocaleString('en-US') + ' m';
+  };
+
   /* ---------- time zone ----------
      Every clock in this app used to read in the browser's zone. Watching a
      saved place two zones away, that silently mislabels every scan time and
@@ -165,12 +211,36 @@ window.WX = window.WX || {};
     return o;
   }
 
+  /* The situation summary prints every time as 24-hour "1430 Hours". That is
+     a property of the summary text only, so ui.js builds it inside
+     WX.withHoursClock(); every formatter below honours the mode while that
+     call is on the stack and the on-screen clocks are untouched. */
+  let hoursClock = 0;
+  WX.withHoursClock = function (fn) {
+    hoursClock++;
+    try { return fn(); } finally { hoursClock--; }
+  };
+  function hoursOf(d, withWeekday, withZone, override) {
+    const parts = {};
+    new Intl.DateTimeFormat('en-US', zoned(Object.assign(
+      { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+      withWeekday ? { weekday: 'short' } : {}, withZone ? { timeZoneName: 'short' } : {}), override))
+      .formatToParts(d).forEach(p => { parts[p.type] = p.value; });
+    const hh = String(Number(parts.hour) % 24).padStart(2, '0');
+    return (withWeekday ? parts.weekday + ' ' : '') + hh + parts.minute + ' Hours' +
+      (withZone && parts.timeZoneName ? ' ' + parts.timeZoneName : '');
+  }
+  WX.hoursOf = (value, withZone) => {
+    const d = value instanceof Date ? value : new Date(value);
+    return isNaN(d.getTime()) ? 'n/a' : hoursOf(d, false, withZone !== false);
+  };
+
   // Scans are published on a multiple of a minute; seconds were never meaningful.
-  WX.timeOf = sec => new Date(sec * 1000)
+  WX.timeOf = sec => hoursClock ? hoursOf(new Date(sec * 1000), false, true) : new Date(sec * 1000)
     .toLocaleTimeString([], zoned({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }));
 
   // Same clock without the zone suffix, for places that repeat it a lot.
-  WX.clockOf = sec => new Date(sec * 1000)
+  WX.clockOf = sec => hoursClock ? hoursOf(new Date(sec * 1000), false, false) : new Date(sec * 1000)
     .toLocaleTimeString([], zoned({ hour: 'numeric', minute: '2-digit' }));
 
   // For alert onset/expiry, which routinely cross midnight: name the day when
@@ -182,6 +252,7 @@ window.WX = window.WX || {};
     // or a stamp can name a weekday it does not belong to.
     const dayOf = x => x.toLocaleDateString([], zoned({ year: 'numeric', month: '2-digit', day: '2-digit' }, overrideZone));
     const sameDay = dayOf(d) === dayOf(new Date());
+    if (hoursClock) return hoursOf(d, !sameDay, true, overrideZone);
     return d.toLocaleString([], zoned(sameDay
       ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }
       : { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }, overrideZone));
@@ -237,6 +308,8 @@ window.WX = window.WX || {};
     { key: 'iem', label: 'IEM', match: /mesonet\.agron\.iastate\.edu/, tile: 6 * 1024, measurable: false },
     { key: 'openfreemap', label: 'basemap', match: /tiles\.openfreemap\.org/, tile: 88 * 1024, measurable: false },
     { key: 'nws', label: 'NWS', match: /api\.weather\.gov/ },
+    // The opt-in SPC outlook and storm-report files (js/spc.js).
+    { key: 'spc', label: 'SPC', match: /^https:\/\/www\.spc\.noaa\.gov\// },
     { key: 'nominatim', label: 'Nominatim', match: /nominatim/ },
     // Overpass itself is gone (#19: town labels now read the offline
     // gazetteer places index instead). The entry stays so any 'overpass' key

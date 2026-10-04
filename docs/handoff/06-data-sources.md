@@ -23,6 +23,9 @@ Every one of these cost real debugging time. None is obvious from the docs.
   *archive* under `/archive/data/YYYY/MM/DD/GIS/ridge/...` does hold history,
   but as ~34 KB standalone PNGs with world files, not a tile pyramid — a
   different rendering path and a per-frame cost this app can't justify.
+  The "keep earlier single-site scans" option exists because of this: it keeps
+  the layer already drawn rather than asking IEM for history, and holds it so
+  it can never re-fetch: the tile name `-0` always means the current scan.
 - **Its clock is not readable from a browser, so the metadata goes through
   `serve.py`** (#38). `ridge/<SITE>/<CODE>_0.json` sends `Date` and
   `Access-Control-Allow-Origin: *` but no `Access-Control-Expose-Headers`
@@ -176,9 +179,61 @@ Every one of these cost real debugging time. None is obvious from the docs.
   without bumping `META_VERSION` still strands old cache shapes.
 - Measured payloads, gzipped, as `Content-Length` reports them: alerts 2.6 KB,
   forecast 1.3 KB, hourly forecast 4.7 KB. The forecast button used to claim
-  ~7 KB, overstating it fivefold — measure before you quote.
+  ~7 KB, overstating it fivefold — measure before you quote. The forecast
+  response always carried every period (normally 14 day/night); the panel now
+  shows all of them (validated up to 16, `FORECAST_MAX_PERIODS`) instead of the
+  first four, so the transfer and its estimate are unchanged. Forecast periods
+  are held in memory only: no cache shape or `localStorage` key is involved.
 - `/points` carries `timeZone`. It is the only free source of the location's
   zone, and it arrives in a response the app was already paying for.
+- The `?limit=1` station feature carries `elevation` (`{unitCode: 'wmoUnit:m',
+  value}`); version 4 of the cache stores it, free. Observations also carry an
+  `elevation`, used only as a fallback. Every observation value is
+  `{value, unitCode}` with WMO codes (`wmoUnit:Pa`, `km_h-1`, `degC`, `mm`, `m`,
+  `percent`, `degree_(angle)`); `null` means not reported and is omitted.
+- `barometricPressure` is the METAR **altimeter setting**: station pressure
+  reduced to sea level through the ICAO standard atmosphere. The high/normal/low
+  verdict inverts that reduction to recover station pressure and compares it
+  with ISA at the station's height (±8 hPa). Comparing the sea-level value with
+  ISA at height makes every mountain station "high"; comparing raw station
+  pressure with 1013.25 makes it "low". `seaLevelPressure` (the SLP remark) is
+  the fallback when no altimeter is reported.
+
+**Storm Prediction Center (`www.spc.noaa.gov`, `js/spc.js`)**
+- Two static national files, each fetched once per button press through
+  `WX.trackedFetch`, charged to the `spc` source (`core.js` `SOURCES`), never
+  polled: `products/outlook/dayNotlk_cat.nolyr.geojson` (N = 1–3, the
+  categorical outlook, ~10 KB) and `climo/reports/today.csv` (preliminary
+  reports since 12Z; 3.8–139 KB measured across ten days, so the button quotes
+  `~5–140 KB`). Both sizes are the owner's measurements; re-measure before
+  changing the quotes.
+- The outlook is a `FeatureCollection` whose features carry `LABEL`
+  (`TSTM`/`MRGL`/`SLGT`/`ENH`/`MDT`/`HIGH`), `LABEL2`, `fill`/`stroke` hex
+  colours, and `VALID`/`EXPIRE`/`ISSUE` as `YYYYMMDDHHmm` UTC (newer files add
+  `*_ISO` twins, preferred when present). `fill`/`stroke` are used only if they
+  are plain `#rgb`/`#rrggbb`; anything else falls back to SPC's published
+  colour for that label. A day with no thunder forecast is a valid answer with
+  no drawable geometry, not a failure.
+- `today.csv` is three CSV tables stacked in one file, each with its own header
+  line: `Time,F_Scale,…` (tornado), `Time,Speed,…` (wind, mph or `UNK`),
+  `Time,Size,…` (hail, hundredths of an inch). Columns are
+  `Time,mag,Location,County,State,Lat,Lon,Comments`; `Time` is `HHMM` UTC.
+  Comments are free text and are usually **unquoted even when they contain
+  commas**, so everything after the seventh column is rejoined as the comment.
+  Rows with a missing/out-of-range coordinate or a non-clock time are skipped,
+  not guessed.
+- **CORS not verified from the cloud sandbox** (2026-10-04: the agent proxy
+  refused `www.spc.noaa.gov`). The app fetches SPC directly, the same pattern
+  as api.weather.gov. If SPC does not send `Access-Control-Allow-Origin`, the
+  browser rejects the fetch with a `TypeError`, which the panel reports as
+  "Download failed (offline, or SPC refused the request)" — indistinguishable
+  from offline to a page. Check in a real browser (DevTools → Network) on the
+  laptop; if it is refused, the fix is a `serve.py` pass-through like the IEM
+  route, not a CSP change.
+- SPC sends no clock the browser can read (`Date` is not CORS-safelisted), and
+  neither file needs one: the outlook carries its own issue/valid/expiry times,
+  and the status line shows those plus the local download time rather than an
+  age.
 
 **Clocks, across every feed**
 - `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send

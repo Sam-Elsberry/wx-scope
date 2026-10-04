@@ -50,7 +50,9 @@
   const PROTOCOL = 'wxtile';
   // Bottom to top. A layer in a pane is inserted just below the next pane's
   // anchor, so later layers in the same pane draw on top, as in Leaflet.
-  const PANES = ['basemapPane', 'satellitePane', 'tilePane', 'overlayPane'];
+  // outlookPane holds the opt-in SPC risk areas (js/spc.js): above GOES and
+  // the basemap, beneath radar and the NWS warning polygons.
+  const PANES = ['basemapPane', 'satellitePane', 'outlookPane', 'tilePane', 'overlayPane'];
   const WHEEL_STEP_MS = 280;
 
   let seq = 0;
@@ -381,6 +383,9 @@
     this._id = nextId('tiles');
     this._opacity = Number(this.options.opacity);
     this._held = false;
+    this._holdSeq = 0;                // bumped by freezeTiles()
+    this._frozen = false;
+    this._fetching = new Set();       // own AbortControllers of started fetches
     this._waiters = [];
     this._inflight = 0;
     this._cycleOpen = false;
@@ -442,7 +447,22 @@
        tiles that are still loading, which is the retention the gate relies
        on. A request MapLibre no longer wants is aborted by MapLibre itself. */
     holdTiles() { this._held = true; },
+    /* §5.5 kept single-site scans: a permanent hold that releaseTiles() does
+       not lift, and a fetch already started is aborted and its tile discarded
+       (handed back transparent, no tileload/tileerror). Such a tile would
+       otherwise land after the freeze with whatever the URL names by then,
+       which for a kept scan is the source's newer scan. The ordinary view
+       hold does not do this: its in-flight tiles are still the right image. */
+    freezeTiles() {
+      this._frozen = true;
+      this._held = true;
+      this._holdSeq++;
+      const started = Array.from(this._fetching);
+      this._fetching.clear();
+      for (const ac of started) { try { ac.abort(); } catch (e) { /* already done */ } }
+    },
     releaseTiles() {
+      if (this._frozen) return;
       this._held = false;
       const waiters = this._waiters;
       this._waiters = [];
@@ -500,6 +520,14 @@
       if (signal && signal.aborted) throw abortError();
       if (!this._map) throw abortError();
       const url = this._tileUrl(z, x, y);
+      const holdSeq = this._holdSeq;
+      const discarded = () => this._holdSeq !== holdSeq;
+      // Our own controller, so freezeTiles() can abort a started fetch without
+      // MapLibre's signal (which means "MapLibre gave up") being involved.
+      const own = typeof AbortController === 'function' ? new AbortController() : null;
+      const onAbort = () => { if (own) own.abort(); };
+      if (own && signal) signal.addEventListener('abort', onAbort, { once: true });
+      if (own) this._fetching.add(own);
       this._begin();
       const WX = window.WX;
       const occurrence = WX && WX.beginTileOccurrence ? WX.beginTileOccurrence(url) : null;
@@ -515,7 +543,7 @@
           occurrence, true, cacheHit === true ? true : undefined);
       };
       try {
-        const res = await fetch(url, { signal: signal, credentials: 'omit' });
+        const res = await fetch(url, { signal: own ? own.signal : signal, credentials: 'omit' });
         let len = NaN;
         try { len = parseInt(res.headers.get('content-length'), 10); } catch (e) { len = NaN; }
         // An error page still crossed the wire.
@@ -527,11 +555,14 @@
         const data = typeof createImageBitmap === 'function'
           ? await createImageBitmap(new Blob([bytes]))
           : bytes;
+        if (discarded()) return { data: await transparentTile() };
         this._cycleOutcomes++;
         this.fire('tileload', { url: url });
         return { data: data };
       } catch (e) {
         if (signal && signal.aborted) throw e;
+        // Cut off by freezeTiles(): not a failed tile, and not this scan's.
+        if (discarded()) return { data: await transparentTile() };
         this._cycleOutcomes++;
         this.fire('tileerror', { url: url, error: e });
         // Never hand MapLibre an error. An errored ideal tile makes MapLibre
@@ -541,6 +572,8 @@
         // is what Leaflet showed for an error too.
         return { data: await transparentTile() };
       } finally {
+        if (own) this._fetching.delete(own);
+        if (own && signal) signal.removeEventListener('abort', onAbort);
         this._end();
       }
     }
@@ -729,7 +762,8 @@
         const o = this.options;
         glMap.addSource(this._id, { type: 'geojson',
           data: { type: 'Feature', properties: {}, geometry: this._geometry() } });
-        const before = map._beforeFor('overlayPane');
+        // Paths draw in overlayPane unless they name another pane.
+        const before = map._beforeFor(PANES.indexOf(o.pane) >= 0 ? o.pane : 'overlayPane');
         if (this._kind === 'polygon') {
           glMap.addLayer({ id: this._id + '-fill', type: 'fill', source: this._id,
             paint: { 'fill-color': o.fillColor || o.color, 'fill-opacity': Number(o.fillOpacity) } }, before);

@@ -81,6 +81,8 @@
         <p class="note"><span id="savedLimit">0 of 8 saved</span> <button type="button" class="info" data-tip="Saved places and their nicknames are stored in this browser only." aria-label="Saved places and their nicknames are stored in this browser only.">i</button></p>
         <div class="saved" id="savedList"></div>
         <div id="savedUndo" hidden><span id="savedUndoText"></span> <button class="btn xs" id="savedUndoBtn">Undo removal</button></div>
+        <button class="btn xs grow" id="shareLocBtn" title="Copy a link that reopens this location and radar product">Copy a link to this view</button>
+        <p class="note" id="shareStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       </div>
     </details>
 
@@ -136,6 +138,23 @@
         </label>
         <div class="watch" id="watchList" hidden></div>
         <p class="sr-only" id="watchAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <details class="settings" id="spcDetails"><summary>Severe outlook and storm reports <span>SPC</span></summary>
+          <div class="row">
+            <label class="row-k" for="outlookDay">day</label>
+            <select id="outlookDay" class="wx-select grow">
+              <option value="1">Day 1 (today)</option>
+              <option value="2">Day 2 (tomorrow)</option>
+              <option value="3">Day 3</option>
+            </select>
+            <button class="btn xs" id="outlookBtn" aria-pressed="false" disabled>Show outlook (~10 KB)</button>
+          </div>
+          <p class="note" id="outlookStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div id="outlookLegend" hidden></div>
+          <button class="btn xs grow" id="reportsBtn" aria-pressed="false" disabled>Show today&rsquo;s storm reports (~5&ndash;140 KB)</button>
+          <p class="note" id="reportsStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div id="reportsLegend" hidden></div>
+          <p class="note">Drawn on the map. One download each time you press; nothing refreshes by itself. <button type="button" class="info" data-tip="The Storm Prediction Center&rsquo;s forecast risk areas and today&rsquo;s preliminary tornado, wind and hail reports. National files, so the size does not depend on your location. A forecast outlook is not a warning." aria-label="The Storm Prediction Center&rsquo;s forecast risk areas and today&rsquo;s preliminary tornado, wind and hail reports. National files, so the size does not depend on your location. A forecast outlook is not a warning.">i</button></p>
+        </details>
       </div>
     </details>
 
@@ -144,7 +163,7 @@
       <summary>
         <span class="panel-name">Current conditions</span>
         <span class="panel-tools">
-          <button class="btn xs" id="unitsToggle" title="Switch units">&deg;F</button>
+          <button class="btn xs" id="unitsToggle" title="Switch units: temperature, speed and distance">&deg;F</button>
           <button class="btn xs" id="condBtn" title="Refresh conditions from the nearest station  W" aria-controls="condBody">Refresh conditions</button>
         </span>
       </summary>
@@ -210,6 +229,8 @@
             <tr><td>place search</td><td class="cost-v" id="costSearch">proxy required</td></tr>
             <tr><td>name location</td><td class="cost-v" id="costName">proxy required</td></tr>
             <tr><td>check watchlist</td><td class="cost-v" id="costWatch">&mdash;</td></tr>
+            <tr><td>SPC outlook</td><td class="cost-v" id="costOutlook">~10 KB per press</td></tr>
+            <tr><td>SPC storm reports</td><td class="cost-v" id="costReports">~5&ndash;140 KB per press</td></tr>
           </table>
           <p class="note">Worst-case figures. Tiles already loaded are free.</p>
           <p class="note">≈ marks estimated totals. <button type="button" class="info" data-tip="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case." aria-label="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case.">i</button></p>
@@ -265,6 +286,7 @@
         <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> &middot;
         <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM</a> &middot;
         <a href="https://www.earthdata.nasa.gov/" target="_blank" rel="noopener">NASA GIBS</a> &middot;
+        <a href="https://www.spc.noaa.gov/" target="_blank" rel="noopener">SPC</a> &middot;
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM/ODbL</a> &middot;
         <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></span>
       <span><a href="vendor/maplibre-gl-LICENSE.txt">MapLibre GL license</a></span>
@@ -430,6 +452,17 @@
               </label>
               <p class="note" id="radarSaverNote" role="status" aria-live="polite" aria-atomic="true"></p>
 
+              <label class="check">
+                <input type="checkbox" id="siteHistoryToggle">
+                <span>Keep earlier single-site scans to step back through</span>
+              </label>
+              <div class="row" id="siteHistRow" hidden>
+                <button class="btn xs" id="siteHistPrevBtn" title="Earlier kept scan" aria-label="Earlier kept scan">&larr;</button>
+                <span class="note grow" id="siteHistLabel" role="status"></span>
+                <button class="btn xs" id="siteHistNextBtn" title="Later kept scan" aria-label="Later kept scan">&rarr;</button>
+                <button class="btn xs" id="siteHistLiveBtn" title="Back to the latest scan">Live</button>
+              </div>
+
               <div class="row">
                 <label class="row-k wide" for="opacityRange">opacity</label>
                 <input type="range" id="opacityRange" min="20" max="100" step="5" value="65"
@@ -549,7 +582,11 @@
               </div><p class="note" id="loopRange"></p><p class="note" id="frameCacheHelp">Filled marks are cached; hollow marks may need a download. Previewing a time is free.</p>              <button class="btn xs grow" id="motionBtn" title="Measure a cell's speed and heading  M" disabled>
                 Measure storm motion
               </button>
-              <p class="note" id="motionOut"></p><button class="btn xs" id="motionCancelBtn" hidden>Cancel measuring</button></div></details>
+              <p class="note" id="motionOut"></p><button class="btn xs" id="motionCancelBtn" hidden>Cancel measuring</button>
+              <button class="btn xs grow" id="measureBtn" title="Measure distance or area on the map  D" aria-pressed="false" disabled>
+                Measure distance / area
+              </button>
+              <p class="note" id="measureOut" role="status"></p></div></details>
   <span class="sr-only" id="radarFrameAnnounce" role="status" aria-live="polite" aria-atomic="true"></span>
   <span class="sep"></span>
   <span class="tl-caption" id="captionText">radar off</span>
@@ -574,6 +611,7 @@
 <script defer src="js/conditions.js"></script>
 <script defer src="js/alerts.js"></script>
 <script defer src="js/mapview.js"></script>
+<script defer src="js/spc.js"></script>
 <script defer src="js/viewspend.js"></script>
 <script defer src="js/radar.js"></script>
 <script defer src="js/goes.js"></script>

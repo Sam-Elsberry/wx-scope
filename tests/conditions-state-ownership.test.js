@@ -72,6 +72,9 @@ const WX = {
   },
   stampOf(value) { return String(value); },
   setTimeZone() {},
+  // core.js owns the app-wide units choice; mirror its contract here.
+  units() { return WX.store.pick('units', ['imperial', 'metric'], 'imperial'); },
+  setUnits(next) { WX.store.set('units', next); WX.emit('units', { units: next }); },
   discardResponse() { discardedResponses++; },
   geo: { COMPASS: ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
     'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'] },
@@ -124,7 +127,7 @@ const POINTS = 'https://api.weather.gov/points/40.0000,-75.0000';
 const STATIONS = 'https://api.weather.gov/gridpoints/NEW/2,2/stations';
 
 storage.set('wx.40.0000,-75.0000', JSON.stringify({
-  v: 3,
+  v: 4,
   cachedAt: Date.now(),
   station: 'KOLD',
   stationName: 'Old Field',
@@ -429,7 +432,7 @@ function observation(description) {
 
   function installOverlapMeta(lat, lon, station, office) {
     storage.set('wx.' + lat.toFixed(4) + ',' + lon.toFixed(4), JSON.stringify({
-      v: 3, cachedAt: Date.now(), station: station, stationName: station,
+      v: 4, cachedAt: Date.now(), station: station, stationName: station,
       city: 'Overlap, PA', timeZone: 'America/New_York',
       forecastUrl: 'https://api.weather.gov/gridpoints/' + office + '/1,1/forecast',
       hourlyUrl: 'https://api.weather.gov/gridpoints/' + office + '/1,1/forecast/hourly'

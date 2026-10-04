@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parent
 # as <img>, so every tile host is here: RainViewer's tile host is whichever
 # *.rainviewer.com its metadata names (radar.js accepts only that domain),
 # and GIBS serves both the satellite freshness HEAD probe and its tiles.
+# www.spc.noaa.gov serves the opt-in SPC outlook and storm-report files
+# (js/spc.js), both plain fetch()es through the core fetch wrapper.
 # Overpass is no longer contacted at all (#19: town labels now read the
 # offline Census places index, data/gazetteer-places-2024.txt, a same-origin
 # path already covered by 'self'). A configured identifying geocoder proxy
@@ -51,7 +53,7 @@ CSP = (
     "connect-src 'self' https://api.weather.gov https://api.rainviewer.com "
     "https://*.rainviewer.com "
     "https://mesonet.agron.iastate.edu https://tiles.openfreemap.org "
-    "https://gibs.earthdata.nasa.gov; "
+    "https://gibs.earthdata.nasa.gov https://www.spc.noaa.gov; "
     "img-src 'self' data: blob: https:; worker-src 'self' blob:"
 )
 # The diagnostic's responsive-layout probe is a same-origin srcdoc frame.

@@ -1,0 +1,12 @@
+Time,F_Scale,Location,County,State,Lat,Lon,Comments
+1915,UNK,2 W Norman,Cleveland,OK,35.22,-97.47,Brief tornado observed by storm chasers. (OUN)
+2030,EF1,5 NE Moore,Cleveland,OK,35.39,-97.42,Damage to outbuildings, trees and a carport. (OUN)
+Time,Speed,Location,County,State,Lat,Lon,Comments
+1840,UNK,Oklahoma City,Oklahoma,OK,35.47,-97.52,Large tree limbs down. (OUN)
+1902,65,3 S Edmond,Oklahoma,OK,35.61,-97.48,Measured gust at mesonet site. (OUN)
+1950,UNK,Nowhere,Nowhere,OK,,,Missing coordinates (OUN)
+2001,UNK,Bad Lat,Nowhere,OK,95.0,-97.0,Out of range (OUN)
+Time,Size,Location,County,State,Lat,Lon,Comments
+1855,175,1 N Tulsa,Tulsa,OK,36.17,-95.99,"Golf ball hail, reported via social media. (TSA)"
+2105,100,Wichita,Sedgwick,KS,37.69,-97.34,Quarter size hail. (ICT)
+9999,100,Bad Time,Sedgwick,KS,37.69,-97.34,Not a time. (ICT)

@@ -176,6 +176,29 @@ cached frames would mean 13 frames of traffic per pan. `map:viewchange` fires
 before the move and drops every cached layer but the visible one. Do not
 "optimise" this away.
 
+**Kept single-site scans follow the same rule, harder.** With "Keep earlier
+single-site scans" on, `applySiteFrame()` keeps the outgoing verified layer
+(`keepSiteScan()`) at zero opacity and **frozen** (`freezeTiles()` in
+`mapgl.js`), because IEM's tile URL always serves the *current* scan (§6): a
+kept layer that fetched again would draw a newer scan under the older scan's
+label. A freeze is a hold that `releaseTiles()` never lifts, and it also aborts
+the layer's tile fetches already in flight and hands MapLibre a transparent
+tile for each (no `tileload`), since one landing after the keep would carry the
+newer scan. That covers tiles a container resize requested before the keep;
+any requested after it wait in the gate forever, so a never-loaded tile of a
+kept scan stays blank rather than fetching. (The ordinary §5.10 view hold does
+*not* abort in-flight tiles: those are still the right image.) `map:viewchange`
+drops every kept scan, and while one is on screen `check()` does nothing — it
+re-checks after the scan-time request too, because a step takes no load
+generation. If the user steps back while a newer scan's tiles are loading,
+`applySiteFrame()` still commits it as Live (keeping the outgoing scan) but
+leaves the chosen kept scan on screen, re-found by identity. So a poll never
+replaces the scan the user chose to look at. `activeLayer()` and
+`shownEpoch()` name the kept scan while it is viewed, so every age surface —
+including `WX.radar.summary()` — describes the picture on screen (`… back`,
+never `… old`); tile health and "unconfirmed" there describe the live layer
+and are labelled *live scan*.
+
 **Changing the composite tile size drops them all, including the visible one.**
 A frame layer is built against one size's URL template and Leaflet will not
 rewrite it, so a retained frame would keep buying 512px tiles on the next pan

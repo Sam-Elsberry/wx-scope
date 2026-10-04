@@ -73,6 +73,27 @@
      The thing you send to someone else who is on the bad connection: what is
      happening here, in text, costing nothing. */
   function situationSummary() {
+    // Every time in this text reads as 24-hour "1430 Hours"; the on-screen
+    // clocks keep the reader's locale format.
+    return WX.withHoursClock(buildSummary);
+  }
+
+  // The station report leads: who measured it, how high they stand, and what
+  // they read. Supplied by WX.conditions.report(), already in current units.
+  function stationReport() {
+    const r = WX.conditions.report ? WX.conditions.report() : null;
+    if (!r) return [];
+    const lines = ['STATION REPORT',
+      'Station: ' + (r.stationName ? r.stationName + ' (' + r.station + ')' : r.station) +
+        (r.city ? ' · ' + r.city : '')];
+    if (r.elevation) lines.push('Elevation: ' + r.elevation);
+    lines.push('Observed: ' + (r.observed ? r.observed + ' — ' : '') + r.age);
+    r.readings.forEach(row => lines.push(row.label + ': ' + row.value));
+    lines.push('');
+    return lines;
+  }
+
+  function buildSummary() {
     const lines = [];
     const where = WX.location.name ||
       (WX.hasLocation() ? WX.state.lat.toFixed(3) + ', ' + WX.state.lon.toFixed(3) : 'no location set');
@@ -85,7 +106,8 @@
     if (zone) lines.push('(' + zone + ')');
     lines.push('');
 
-    const cond = WX.conditions.summary();
+    lines.push.apply(lines, stationReport());
+    const cond = WX.conditions.report ? null : WX.conditions.summary();
     if (cond) lines.push('Now: ' + cond);
     const radar = WX.radar.summary();
     const goes = WX.goes && WX.goes.summary ? WX.goes.summary() : null;
@@ -96,6 +118,9 @@
     lines.push.apply(lines, WX.alerts.summary());
     return lines.join('\n');
   }
+
+  WX.test = WX.test || {};
+  WX.test.situationSummary = situationSummary;
 
   let summaryReturnFocus = null;
   let summaryGeneration = 0;
@@ -265,6 +290,14 @@
       run: () => WX.mapview.recenter() },
     { keys: ['M'], label: 'measure storm motion', test: k => k === 'm' || k === 'M',
       run: () => WX.radar.toggleMotion() },
+    { keys: ['D'], label: 'measure distance / area on the map', test: k => k === 'd' || k === 'D',
+      run: () => WX.mapview.toggleMeasure() },
+    { keys: ['Enter'], label: 'while measuring: close the polygon and show area',
+      test: k => k === 'Enter' && WX.mapview.measuring,
+      run: () => WX.mapview.measureClose(), prevent: true },
+    { keys: ['Backspace'], label: 'while measuring: undo the last point',
+      test: k => k === 'Backspace' && WX.mapview.measuring,
+      run: () => WX.mapview.measureUndo(), prevent: true },
     { keys: ['P'], label: 'pick a location on the map', test: k => k === 'p' || k === 'P',
       run: () => WX.location.togglePicking() },
     { keys: ['A'], label: 'check alerts now', test: k => k === 'a' || k === 'A',
@@ -298,6 +331,7 @@
         if (closeLayersMenu(true)) return;
         if (WX.location.closeResults()) return;
         if (WX.location.picking) { WX.location.cancelPicking(); return; }
+        if (WX.mapview.measuring) { WX.mapview.cancelMeasure(); return; }
         WX.radar.cancelMotion();
       } }
   ];
@@ -955,6 +989,7 @@
     WX.conditions.initUI();
     WX.alerts.initUI();
     WX.mapview.initUI();
+    if (WX.spc && WX.spc.initUI) WX.spc.initUI();
     WX.radar.initUI();
     if (WX.goes && WX.goes.initUI) WX.goes.initUI();
     // Last of the map modules on purpose: radar and GOES register their paid

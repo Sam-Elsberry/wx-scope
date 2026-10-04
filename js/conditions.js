@@ -23,13 +23,16 @@
   const HEADERS = { 'Accept': 'application/geo+json' };
   const STALE_OBS_MIN = 90;              // an observation older than this is not "current"
   const MAX_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
-  const META_VERSION = 3;                // v3 adds cachedAt and bounded refresh
+  const META_VERSION = 4;                // v3 adds cachedAt and bounded refresh; v4 adds station elevation
   const META_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   // A cache timestamp in the future has a negative age, so an unbounded check
   // kept a corrupt record valid indefinitely. Allow only ordinary clock jitter.
   const META_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
   const META_CACHE_MAX = 24;
   const HOURLY_HOURS = 12;
+  // NWS /forecast returns up to 14 day/night periods in the one response we already
+  // pay for; 16 is a sanity ceiling, not a display cap. Nothing is persisted.
+  const FORECAST_MAX_PERIODS = 16;
   // An observation stamped further ahead than this is not "perfectly current",
   // it is wrong, and clamping its age to zero said the opposite.
   const OBS_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -60,7 +63,10 @@
   let forecastBusy = false, hourlyBusy = false;
   let productAgeTimer = null, selectedHour = null;
   let observationAgeTimer = null;
-  let units = WX.store.pick('units', ['imperial', 'metric'], 'imperial');
+  // Units are one app-wide choice owned by core.js (WX.units / the `units`
+  // event). The override exists only for WX.test.forecastTemperature.
+  let unitsOverride = null;
+  const units = () => unitsOverride || WX.units();
   // Object identity is not a liveness token: an ordinary refresh can read an
   // equivalent cached metadata object while forecast/hourly is in flight.
   // This generation changes only when the place or its mapping is invalidated.
@@ -171,7 +177,7 @@
     if (c == null) return null;
     c = Number(c);
     if (!Number.isFinite(c)) return null;
-    return units === 'imperial'
+    return units() === 'imperial'
       ? Math.round(c * 9 / 5 + 32) + '°F'
       : Math.round(c) + '°C';
   }
@@ -180,7 +186,7 @@
     if (kph == null) return null;
     kph = Number(kph);
     if (!Number.isFinite(kph)) return null;
-    return units === 'imperial'
+    return units() === 'imperial'
       ? Math.round(kph / 1.609344) + ' mph'
       : Math.round(kph) + ' km/h';
   }
@@ -189,9 +195,167 @@
     if (m == null) return null;
     m = Number(m);
     if (!Number.isFinite(m)) return null;
-    return units === 'imperial'
+    return units() === 'imperial'
       ? (m / 1609.344).toFixed(1).replace(/\.0$/, '') + ' mi'
       : Math.round(m / 1000) + ' km';
+  }
+
+  /* ---------- observation quantities ----------
+     NWS reports each value as {value, unitCode} with WMO unit codes. The usual
+     codes are converted; an unknown code is treated as missing rather than
+     guessed, and a null value is omitted rather than printed as 0. */
+  function quantity(q, table) {
+    if (!q || typeof q !== 'object' || q.value == null || q.value === '') return null;
+    const n = Number(q.value);
+    if (!Number.isFinite(n)) return null;
+    const code = typeof q.unitCode === 'string' ? q.unitCode.replace(/^(wmoUnit|unit):/, '') : null;
+    if (code === null) return n * table[Object.keys(table)[0]];
+    return Object.prototype.hasOwnProperty.call(table, code) ? n * table[code] : null;
+  }
+  const lengthMetres = q => quantity(q, { m: 1, km: 1000, ft: 0.3048, mm: 0.001 });
+  const speedKmh = q => quantity(q, { 'km_h-1': 1, 'm_s-1': 3.6, kn: 1.852, 'mi_h-1': 1.609344 });
+  const pressureHpa = q => quantity(q, { Pa: 0.01, hPa: 1, mbar: 1 });
+  const precipMm = q => quantity(q, { mm: 1, m: 1000, cm: 10, in: 25.4 });
+  // Same code rules as quantity(): degC and degF are converted, any other
+  // code is missing rather than guessed, and an absent code is the default
+  // unit (degC). Not quantity() itself only because °F needs an offset.
+  const tempC = q => {
+    if (!q || typeof q !== 'object' || q.value == null || q.value === '') return null;
+    const n = Number(q.value);
+    if (!Number.isFinite(n)) return null;
+    const code = typeof q.unitCode === 'string' ? q.unitCode.replace(/^(wmoUnit|unit):/, '') : null;
+    if (code === null || code === 'degC') return n;
+    if (code === 'degF') return (n - 32) * 5 / 9;
+    return null;
+  };
+
+  function precipAmount(mm) {
+    if (mm == null || !Number.isFinite(mm)) return null;
+    return units() === 'imperial' ? (mm / 25.4).toFixed(2) + ' in' : mm.toFixed(1) + ' mm';
+  }
+
+  function height(m) {
+    if (m == null || !Number.isFinite(m)) return null;
+    return units() === 'imperial'
+      ? Math.round(m / 0.3048).toLocaleString('en-US') + ' ft'
+      : Math.round(m).toLocaleString('en-US') + ' m';
+  }
+
+  /* ---------- pressure ----------
+     Shown as reported (NWS barometricPressure, which is the METAR altimeter
+     setting: station pressure reduced to sea level through the ICAO standard
+     atmosphere) in both inHg and bar. The high/normal/low word is the subtle
+     part. Comparing that sea-level value with the standard pressure *at the
+     station's height* would call every mountain station "high"; comparing the
+     raw station pressure with 1013.25 hPa would call it permanently "low".
+     The physically consistent pairing is station pressure against ISA
+     pressure at the same height. Because the altimeter reduction is itself
+     the ISA profile, station pressure is recovered exactly by applying that
+     profile in reverse: p_stn = QNH * (1 - 2.25577e-5 h)^5.25588. Then
+     p_stn - p_isa(h) = ratio(h) * (QNH - 1013.25): an ordinary day reads
+     "normal" at any elevation, and the ±8 hPa band is measured in the air
+     actually over the station. seaLevelPressure (the METAR SLP remark) is a
+     fallback reduced with the station's own temperature history, close enough
+     for a three-way word. With no known elevation the station is taken as
+     sea level, which is exactly the sea-level comparison. */
+  const ISA_SEA_LEVEL_HPA = 1013.25;
+  const PRESSURE_NORMAL_BAND_HPA = 8;
+  function isaRatio(elevationM) {
+    return Math.pow(1 - 2.25577e-5 * (Number.isFinite(elevationM) ? elevationM : 0), 5.25588);
+  }
+  function isaPressureHpa(elevationM) { return ISA_SEA_LEVEL_HPA * isaRatio(elevationM); }
+  function classifyPressure(seaLevelHpa, elevationM) {
+    if (!Number.isFinite(seaLevelHpa)) return null;
+    const ratio = isaRatio(elevationM);
+    const stationHpa = seaLevelHpa * ratio;
+    const standardHpa = ISA_SEA_LEVEL_HPA * ratio;
+    const delta = stationHpa - standardHpa;
+    return {
+      stationHpa: stationHpa, standardHpa: standardHpa, deltaHpa: delta,
+      label: delta > PRESSURE_NORMAL_BAND_HPA ? 'high' : delta < -PRESSURE_NORMAL_BAND_HPA ? 'low' : 'normal'
+    };
+  }
+  function pressureText(seaLevelHpa, elevationM) {
+    const c = classifyPressure(seaLevelHpa, elevationM);
+    if (!c) return null;
+    return (seaLevelHpa / 33.8639).toFixed(2) + ' inHg / ' + (seaLevelHpa / 1000).toFixed(3) + ' bar · ' + c.label;
+  }
+
+  const SKY = { SKC: 'clear', CLR: 'clear', NCD: 'clear', NSC: 'no significant cloud', FEW: 'few',
+    SCT: 'scattered', BKN: 'broken', OVC: 'overcast', VV: 'sky obscured, vertical visibility' };
+  function skyText(layers) {
+    if (!Array.isArray(layers)) return null;
+    const parts = layers.map(layer => {
+      if (!layer || typeof layer !== 'object') return null;
+      const amount = typeof layer.amount === 'string' ? (SKY[layer.amount] || null) : null;
+      if (!amount) return null;
+      const base = height(lengthMetres(layer.base));
+      return base && !/clear|no significant/.test(amount) ? amount + ' at ' + base : amount;
+    }).filter(Boolean);
+    return parts.length ? parts.join('; ') : null;
+  }
+
+  function presentWeatherText(list) {
+    if (!Array.isArray(list)) return null;
+    const parts = list.map(w => {
+      if (!w || typeof w !== 'object') return null;
+      const words = [w.intensity, w.modifier, w.weather]
+        .filter(x => typeof x === 'string' && x.trim()).map(x => x.replace(/_/g, ' '));
+      if (words.length) return words.join(' ');
+      return typeof w.rawString === 'string' && w.rawString.trim() ? w.rawString.trim() : null;
+    }).filter(Boolean);
+    return parts.length ? parts.join(', ') : null;
+  }
+
+  function stationElevation() {
+    if (meta && Number.isFinite(meta.elevation)) return meta.elevation;
+    const fromObs = obs ? lengthMetres(obs.elevation) : null;
+    return validElevation(fromObs) ? fromObs : null;
+  }
+
+  // Full station attribution: "Name (ID)", or just the ID when unnamed.
+  function stationLabel() {
+    if (!meta || !meta.station) return null;
+    return meta.stationName ? meta.stationName + ' (' + meta.station + ')' : meta.station;
+  }
+
+  /* Every reading the station supplied, one labelled row each, in the order a
+     forecaster reads a METAR. withHead adds the temperature/sky lines the panel
+     prints large, for text surfaces (the situation summary). */
+  function observationRows(withHead) {
+    if (!obs) return [];
+    const rows = [];
+    const add = (label, value) => { if (value) rows.push({ label: label, value: value }); };
+    if (withHead) {
+      add('Conditions', typeof obs.textDescription === 'string' ? obs.textDescription.trim() : null);
+      add('Temperature', temp(tempC(obs.temperature)));
+      const feelsC = tempC(obs.heatIndex) != null ? tempC(obs.heatIndex) : tempC(obs.windChill);
+      const feels = temp(feelsC);
+      if (feels && feels !== temp(tempC(obs.temperature))) add('Feels like', feels);
+    }
+    add('Present weather', presentWeatherText(obs.presentWeather));
+    const wind = speed(speedKmh(obs.windSpeed));
+    const gust = speed(speedKmh(obs.windGust));
+    const dir = bearing(quantity(obs.windDirection, { 'degree_(angle)': 1 }));
+    const calm = speedKmh(obs.windSpeed) === 0;
+    add('Wind', wind ? (calm && !gust ? 'calm' : (dir ? dir + ' ' : '') + wind) +
+      (gust ? ', gusts ' + gust : '') : (gust ? 'gusts ' + gust : null));
+    add('Dew point', temp(tempC(obs.dewpoint)));
+    const hum = quantity(obs.relativeHumidity, { percent: 1 });
+    add('Humidity', hum != null ? Math.round(Math.max(0, Math.min(100, hum))) + '%' : null);
+    const slp = pressureHpa(obs.barometricPressure) != null
+      ? pressureHpa(obs.barometricPressure) : pressureHpa(obs.seaLevelPressure);
+    add('Pressure', pressureText(slp, stationElevation()));
+    add('Visibility', distance(lengthMetres(obs.visibility)));
+    add('Sky cover', skyText(obs.cloudLayers));
+    const hi = temp(tempC(obs.maxTemperatureLast24Hours));
+    const lo = temp(tempC(obs.minTemperatureLast24Hours));
+    add('24-hour high / low', hi || lo ? (hi ? 'high ' + hi : '') + (hi && lo ? ' / ' : '') + (lo ? 'low ' + lo : '') : null);
+    add('Precipitation, last hour', precipAmount(precipMm(obs.precipitationLastHour)));
+    add('Precipitation, last 3 hours', precipAmount(precipMm(obs.precipitationLast3Hours)));
+    add('Precipitation, last 6 hours', precipAmount(precipMm(obs.precipitationLast6Hours)));
+    add('Station elevation', height(stationElevation()) ? height(stationElevation()) + ' ASL' : null);
+    return rows;
   }
 
   function bearing(deg) {
@@ -362,6 +526,12 @@
     catch (e) { return false; }
   }
 
+  // Lowest NWS station is below sea level (Death Valley, -59 m); the highest
+  // is well under 4,500 m. Anything outside this band is corrupt, not a place.
+  function validElevation(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value >= -500 && value <= 9000;
+  }
+
   /* Persisted metadata used to bypass every rule a fresh response has to pass:
      the station-identifier allowlist, the nwsUrl() origin restriction, and any
      plausibility bound on the timestamp. Corrupt state could therefore keep a
@@ -385,11 +555,15 @@
     const hourlyUrl = raw.hourlyUrl == null ? null : nwsUrl(raw.hourlyUrl);
     if (raw.forecastUrl != null && !forecastUrl) return null;
     if (raw.hourlyUrl != null && !hourlyUrl) return null;
+    // v4: station elevation in metres, or null when NWS did not give one. It
+    // decides the pressure verdict, so an implausible value rejects the record.
+    const elevation = raw.elevation == null ? null : raw.elevation;
+    if (elevation !== null && !validElevation(elevation)) return null;
 
     return {
       v: META_VERSION, cachedAt: raw.cachedAt, station: raw.station,
       stationName: stationName, city: city, timeZone: timeZone,
-      forecastUrl: forecastUrl, hourlyUrl: hourlyUrl
+      forecastUrl: forecastUrl, hourlyUrl: hourlyUrl, elevation: elevation
     };
   }
 
@@ -591,7 +765,8 @@
         ? props.relativeLocation.properties.city + ', ' + props.relativeLocation.properties.state : null,
       timeZone: typeof props.timeZone === 'string' ? props.timeZone : null,
       forecastUrl: nwsUrl(props.forecast),
-      hourlyUrl: nwsUrl(props.forecastHourly)
+      hourlyUrl: nwsUrl(props.forecastHourly),
+      elevation: (e => validElevation(e) ? e : null)(lengthMetres(first.properties.elevation))
     };
     // Fresh upstream metadata must satisfy the same contract as persisted
     // metadata before it can affect requests, clocks, or the cache.
@@ -791,7 +966,7 @@
       const payload = await r.json();
       if (!here()) { abandonedForMapping('The ' + label.toLowerCase(), samePlace); return; }
       const props = payload && payload.properties;
-      const periods = validatedPeriods(props && props.periods, isForecast ? 4 : HOURLY_HOURS, !isForecast);
+      const periods = validatedPeriods(props && props.periods, isForecast ? FORECAST_MAX_PERIODS : HOURLY_HOURS, !isForecast);
       if (!periods) throw new Error('malformed or empty ' + label.toLowerCase() + ' response');
       const record = productRecord(props, r);
       clearRemapBlock(key, kind);
@@ -937,30 +1112,15 @@
     // A forecast 404 invalidates the grid metadata but not the last station
     // observation. Keep that reading repaintable (especially after a unit
     // toggle) while making the missing attribution explicit.
-    const station = meta && meta.station ? meta.station : 'Station metadata unavailable';
+    const station = stationLabel() || 'Station metadata unavailable';
     const city = meta && meta.city ? meta.city : null;
-    const t = temp(obs.temperature && obs.temperature.value);
-    const feels = temp((obs.heatIndex && obs.heatIndex.value) != null
-      ? obs.heatIndex.value
-      : (obs.windChill && obs.windChill.value));
-    const wind = speed(obs.windSpeed && obs.windSpeed.value);
-    const gust = speed(obs.windGust && obs.windGust.value);
-    const dir = bearing(obs.windDirection && obs.windDirection.value);
-    const rawHum = obs.relativeHumidity && obs.relativeHumidity.value != null
-      ? Number(obs.relativeHumidity.value) : NaN;
-    const hum = Number.isFinite(rawHum) ? rawHum : null;
-    const vis = distance(obs.visibility && obs.visibility.value);
-    const dew = temp(obs.dewpoint && obs.dewpoint.value);
+    const t = temp(tempC(obs.temperature));
+    const feelsC = tempC(obs.heatIndex) != null ? tempC(obs.heatIndex) : tempC(obs.windChill);
+    const feels = temp(feelsC);
 
     const age = observationAge(obs.timestamp, obsClockSkewMs);
-    const ageMin = age.minutes;
     const stale = age.state !== 'current';
-
-    const bits = [];
-    if (wind) bits.push('wind ' + (dir ? dir + ' ' : '') + wind + (gust ? ', gusting ' + gust : ''));
-    if (hum !== null) bits.push(Math.round(hum) + '% humidity');
-    if (dew) bits.push('dew ' + dew);
-    if (vis) bits.push(vis + ' visibility');
+    const rows = observationRows(false);
 
     $('condBody').innerHTML =
       '<div class="cond-head">' +
@@ -968,7 +1128,9 @@
         '<span class="cond-text">' + WX.escapeHtml(obs.textDescription || '—') + '</span>' +
       '</div>' +
       (feels && feels !== t ? '<div class="cond-feels">feels like ' + feels + '</div>' : '') +
-      (bits.length ? '<div class="cond-bits">' + WX.escapeHtml(bits.join(' · ')) + '</div>' : '') +
+      (rows.length ? '<dl class="cond-rows">' + rows.map(r =>
+        '<div><dt>' + WX.escapeHtml(r.label) + '</dt><dd>' + WX.escapeHtml(r.value) + '</dd></div>').join('') +
+        '</dl>' : '') +
       '<p class="note' + (stale ? ' warn-note' : '') + '">' +
         WX.escapeHtml(station) + (city ? ' · ' + WX.escapeHtml(city) : '') +
         ' · ' + WX.escapeHtml(observationAgeText(age)) +
@@ -998,11 +1160,13 @@
     replaceContent('forecastBox', periods.map(p => {
       const shown = forecastTemp(p.temperature, p.temperatureUnit);
       const expired = Date.parse(p.endTime) <= productNow(forecastRecord);
+      const pop = precipitation(p);
       return '<div class="fc-row' + (expired ? ' expired' : '') + '">' +
         '<span class="fc-when">' + WX.escapeHtml(p.name + ' · ' + periodDate(p)) +
           (expired ? ' · Expired' : '') + '</span>' +
         '<span class="fc-temp">' + WX.escapeHtml(shown || 'n/a') + '</span>' +
-        '<span class="fc-what">' + WX.escapeHtml(p.detailedForecast || p.shortForecast) + '</span>' +
+        '<span class="fc-what">' + WX.escapeHtml(p.detailedForecast || p.shortForecast) +
+          (pop === null ? '' : ' Chance of precipitation: ' + pop + '%.') + '</span>' +
       '</div>';
     }).join(''));
     $('forecastBox').hidden = !forecastVisible;
@@ -1131,14 +1295,30 @@
     // Used by the clipboard summary in ui.js.
     summary() {
       if (!obs || !meta) return null;
-      const t = temp(obs.temperature && obs.temperature.value);
-      const wind = speed(obs.windSpeed && obs.windSpeed.value);
-      const dir = bearing(obs.windDirection && obs.windDirection.value);
+      const t = temp(tempC(obs.temperature));
+      const wind = speed(speedKmh(obs.windSpeed));
+      const dir = bearing(quantity(obs.windDirection, { 'degree_(angle)': 1 }));
       const age = observationAge(obs.timestamp, obsClockSkewMs);
       return [obs.textDescription, t, wind ? 'wind ' + (dir ? dir + ' ' : '') + wind : null]
         .filter(Boolean).join(', ') + ' (' + meta.station +
         (obs.timestamp ? ', ' + WX.stampOf(obs.timestamp) : '') + '; ' +
         observationAgeText(age) + ')';
+    },
+    // The station report that leads the situation summary. Formatting follows
+    // the current units; times go through WX.stampOf so the caller's clock
+    // mode (24-hour "Hours" in the summary) applies.
+    report() {
+      if (!obs || !meta) return null;
+      const elevation = stationElevation();
+      return {
+        station: meta.station,
+        stationName: meta.stationName || null,
+        city: meta.city || null,
+        elevation: elevation === null ? null : height(elevation) + ' ASL',
+        observed: obs.timestamp ? WX.stampOf(obs.timestamp) : null,
+        age: observationAgeText(observationAge(obs.timestamp, obsClockSkewMs)),
+        readings: observationRows(true).filter(r => r.label !== 'Station elevation')
+      };
     },
 
     initUI() {
@@ -1179,19 +1359,24 @@
         closeHourlyDetail(true);
       };
 
-      $('unitsToggle').textContent = units === 'imperial' ? '°F' : '°C';
-      $('unitsToggle').setAttribute('aria-label', 'Switch conditions to ' +
-        (units === 'imperial' ? 'Celsius' : 'Fahrenheit'));
+      const paintUnitsToggle = () => {
+        const imperial = units() === 'imperial';
+        $('unitsToggle').textContent = imperial ? '°F' : '°C';
+        $('unitsToggle').setAttribute('aria-label', 'Switch units to ' +
+          (imperial ? 'metric (Celsius, km/h, km)' : 'imperial (Fahrenheit, mph, miles)'));
+      };
+      paintUnitsToggle();
+      // The button is the app-wide units switch. core.js stores the choice and
+      // emits `units`; this module repaints from that event like every other.
       $('unitsToggle').onclick = () => {
-        units = units === 'imperial' ? 'metric' : 'imperial';
-        WX.store.set('units', units);
-        $('unitsToggle').textContent = units === 'imperial' ? '°F' : '°C';
-        $('unitsToggle').setAttribute('aria-label', 'Switch conditions to ' +
-          (units === 'imperial' ? 'Celsius' : 'Fahrenheit'));
+        WX.setUnits(units() === 'imperial' ? 'metric' : 'imperial');
+      };
+      WX.on('units', () => {
+        paintUnitsToggle();
         if (obs) render();
         if (forecastPeriods.length) renderForecast(forecastPeriods);
         if (hourlyPeriods.length) renderHourly(hourlyPeriods);
-      };
+      });
 
       // A new location invalidates the station, the reading and the forecast.
       // The zone goes with it — but if we have been to this place before, the
@@ -1273,17 +1458,23 @@
 
   WX.test = WX.test || {};
   WX.test.forecastTemperature = function (value, sourceUnit, targetUnits) {
-    const previous = units;
-    units = targetUnits;
+    const previous = unitsOverride;
+    unitsOverride = targetUnits;
     const shown = forecastTemp(value, sourceUnit);
-    units = previous;
+    unitsOverride = previous;
     return shown;
   };
   WX.test.renderSunLine = renderSun;
+  WX.test.validatedPeriods = validatedPeriods;
+  WX.test.forecastMaxPeriods = FORECAST_MAX_PERIODS;
   WX.test.observationAge = observationAge;
   WX.test.observationAgeText = observationAgeText;
   WX.test.conditionsResponseSkew = responseSkew;
   WX.test.validateConditionsMeta = validateMeta;
+  WX.test.classifyPressure = classifyPressure;
+  WX.test.isaPressureHpa = isaPressureHpa;
+  WX.test.pressureText = pressureText;
+  WX.test.observationTempC = tempC;
   WX.test.conditionsCacheKey = keyFor;
   WX.test.conditionsRefreshDecision = refreshDecision;
   WX.test.conditionsProductProvenance = productProvenance;

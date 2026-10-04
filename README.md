@@ -67,7 +67,8 @@ one-folder-of-scripts convention is still the point.
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
 | `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
-| `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, OSM town labels. |
+| `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, measure tool, OSM town labels. |
+| `js/spc.js` | Opt-in SPC layers: the Day 1–3 categorical severe outlook and today's preliminary storm reports, one download per press, drawn on the map. |
 | `js/radar.js` | Radar products, history scrubbing, staleness, storm motion, auto-poll, cost estimates, and the verified GIBS source adapter. |
 | `js/goes.js` | Independent, opt-in GOES cloud overlay lifecycle, controls, opacity, status, and pricing. |
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
@@ -144,6 +145,12 @@ work, and any restyle should keep them. The full reasoning is at the top of
   settings, Conditions settings, Radar settings, Data details) whose collapsed
   label still says what is in force, e.g. "Every 10 min" or "Paused at cap".
   Collapsing a disclosure never stops polling or changes consent.
+- **Emergency tags.** A Tornado Emergency, Flash Flood Emergency, PDS,
+  DESTRUCTIVE or CONSIDERABLE warning carries a red badge (readable text, not
+  colour alone) in the list, on the map banner, in the notification title and
+  in the situation summary. It is read from NWS's damage-threat parameters, with
+  the description text as a fallback. Costs nothing: it is in the alert payload
+  already paid for.
 - **"Weather not checked" card** — after a place is chosen or restored, the map
   shows *Weather not checked for [place]* with separately priced **Check alerts**
   and **Show radar**. Restoring a location never downloads weather by itself; the
@@ -166,10 +173,31 @@ work, and any restyle should keep them. The full reasoning is at the top of
   counted (*1 below Severe*) rather than drawn as clear. Changing it repaints
   what has already been downloaded and never re-checks.
 - **Forecast and hourly** — the first Show is priced; Hide/Show afterwards is
-  free, and Refresh is a separate priced action. Every period carries its date
+  free, and Refresh is a separate priced action. The forecast lists every period
+  NWS returns (normally 14 day/night periods) with its detailed text and chance
+  of precipitation, scrolling inside the panel; the download is the same size as
+  before. Every period carries its date
   and the forecast's issue/retrieval provenance, expired periods are marked, and
   a unit change keeps a hidden strip hidden. Hourly cells open a keyboard-
   reachable detail with the chance of precipitation.
+- **Current conditions** show everything the station reports, one labelled
+  row each: present weather, wind and gusts, dew point, humidity, pressure,
+  visibility, sky cover by layer, 24-hour high/low, precipitation totals (last
+  hour, 3 and 6 hours, as reported) and the station's elevation. A reading the
+  station did not send is left out rather than shown as 0. The note under the
+  readings names the station in full, e.g. *Denver International Airport
+  (KDEN)*.
+- **Pressure** is always given in both inHg and bar (*29.92 inHg / 1.013 bar*),
+  followed by *high*, *normal* or *low*. That word compares the reading with
+  the standard atmosphere at the station's own elevation (±8 hPa), so a
+  mountain station is not permanently "low".
+- **Units** are one choice for the whole app. The °F/°C button in Current
+  conditions also switches wind, visibility, precipitation, heights, storm-motion
+  speed and radar-site distances between imperial and metric.
+- **Situation summary** (`S`) leads with a station report — name, ID, elevation
+  above sea level in the current units, and every reading — and prints times
+  as 24-hour `XXXX Hours` (e.g. *1430 Hours CDT*). The on-screen clocks keep
+  your usual format.
 - **Layers menu** — a familiar control in the map's lower-left corner holds the
   street map, radar and optional GOES cloud overlay. Radar and GOES can be on
   alone or together, with GOES beneath radar. Secondary playback and opacity
@@ -222,6 +250,9 @@ the two cannot drift apart:
 | `+` `−` | zoom |
 | `C` | recentre on your location |
 | `M` | measure storm motion |
+| `D` | measure distance / area on the map |
+| `Enter` | while measuring: close the polygon and show area |
+| `Backspace` | while measuring: undo the last point |
 | `P` | pick a location on the map |
 | `A` | check alerts now |
 | `W` | refresh conditions |
@@ -231,6 +262,13 @@ the two cannot drift apart:
 | `?` | this list |
 | `F5` | refresh visible weather layers (works even with a dialog open) |
 | `Esc` | close the innermost dialog, detail or menu, or cancel picking / measuring |
+
+- **Copy a link to this view** (Location panel): coordinates (4 decimal
+  places) and the radar product only, in the `#` part of the address so it is
+  never sent to a server. Opening it sets that location as if you had typed
+  it and remembers the product; it does not open radar. Opening it costs what
+  opening the app costs. A malformed link is ignored. If the browser refuses
+  clipboard access, the link is shown for you to select.
 
 ### Three radar products
 
@@ -254,6 +292,22 @@ spotting rotation. Also one scan only.
 
 Both single-site products offer a picker of nearby sites, and walk outward
 automatically if the nearest one isn't publishing.
+
+**Keep earlier single-site scans** (Radar settings, off by default): scans
+already drawn this session are kept to step back through, up to 30, oldest
+dropped. A scan is only kept once a newer one of the same site replaces it
+(from auto-refresh or **Refresh radar**), so turning this on buys nothing by
+itself. Use ← / → to step and **Live** to return; stepping costs nothing,
+because a kept scan is the tile layer that was already drawn and the app never
+lets it download again (IEM has no archive to ask: any re-download would be
+the *current* scan under the old time). Part of a kept scan that was never
+loaded stays blank. While you look at a kept scan the caption, the readout and
+the map strip say **kept scan, not live**, with the source's scan time and its
+age "back"; automatic refresh waits until you press Live, and Refresh radar
+returns to Live first. Moving the map clears kept scans, for the same reason
+it drops loop frames: a kept scan is a tile layer and would re-download for the
+new view. Switching product or site, hiding radar, or turning the option off
+clears them too.
 
 Both need IEM's own clock, and IEM does not let a browser read it: it sends an
 HTTP `Date` header but does not expose it to cross-origin JavaScript. So the
@@ -386,6 +440,16 @@ frames (the default), last 8, or every frame the feed offers. Four frames is
 about 1 MB and still shows you which way the line is moving. The scrubber always
 reaches every frame regardless, because scrubbing costs one frame at a time.
 
+### Measure distance / area
+
+`D` (or **Measure distance / area** under *Playback and motion*): click points
+on the map to get the great-circle distance along them. Enter closes a polygon
+of three or more points and shows its perimeter and area, Backspace undoes the
+last point, Esc cancels. Imperial shows mi / sq mi (ft under 0.1 mi); metric
+shows km / km² (m under 1 km), following the app-wide units choice. Starting
+it cancels location picking or storm-motion measuring, and vice versa. It
+costs nothing: no network.
+
 ### Storm motion
 
 `M`, then click a cell, step a frame or two, and click the same cell again. The
@@ -407,13 +471,43 @@ arrival timing are estimates, not exact valid-time calculations.
 Deliberately manual: automatic cell tracking would mean correlating two upscaled
 rendered images and reporting a number nobody could stand behind.
 
+### Severe outlook and storm reports
+
+ALERTS has a **Severe outlook and storm reports** disclosure with two opt-in
+buttons from the Storm Prediction Center. Both stay disabled until the map
+exists, both are national files (the size does not depend on where you are),
+and each press is exactly one download — nothing refreshes by itself.
+
+- **Show outlook (~10 KB)** draws SPC's categorical convective outlook for the
+  day you pick (Day 1, 2 or 3): general thunder, marginal, slight, enhanced,
+  moderate and high risk, in SPC's own colours, with a small key. The areas sit
+  beneath radar and beneath NWS warning polygons, because a forecast outlook is
+  not a warning. The status line names the day, when SPC issued it, the period
+  it is valid for and when you downloaded it, and says so once it has expired.
+  Picking another day withdraws a shown outlook rather than downloading one;
+  press the button again for the new day. **Hide outlook** is free.
+- **Show today's storm reports (~5–140 KB)** downloads SPC's preliminary
+  tornado, wind and hail reports since 12Z (measured 3.8–139 KB across ten
+  days, so the button quotes a range). Dots are red for tornado, blue for wind
+  and green for hail; hover one for the time (UTC), place, magnitude and the
+  report's own remarks. Only reports in the current view are drawn — the 300
+  nearest the map centre when there are more — and panning or zooming redraws
+  them from what was already downloaded, for free.
+
+Bytes are charged to **SPC** in the DATA panel, and the cost table lists both.
+A set cap does not lock you out of a button press (it is a guard against
+background drip), but in Metered mode the price on the button says when a
+download would go past it.
+
 ## Data sources
 
 | What | Where | Notes |
 | --- | --- | --- |
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
-| Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
-| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
+| Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. The station's name and elevation come from the same stations response, at no extra cost. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
+| Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in. The full extended forecast: all 14 day/night periods with NWS's detailed text and chance of precipitation; units follow the panel toggle. |
+| Severe outlook | `www.spc.noaa.gov` `dayNotlk_cat.nolyr.geojson` | Opt-in button in ALERTS, ~10 KB per press, Days 1–3. SPC's categorical risk areas in SPC's colours, drawn beneath warning polygons. Never refreshes by itself. |
+| Storm reports | `www.spc.noaa.gov` `climo/reports/today.csv` | Opt-in button in ALERTS. 3.8–139 KB measured across ten days, so the button quotes a range. Today's preliminary tornado/wind/hail reports; only those in view are drawn (nearest 300), redrawn from memory when the map settles. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |
