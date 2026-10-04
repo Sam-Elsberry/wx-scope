@@ -319,7 +319,8 @@
       Click the map to use a new location. <button class="btn xs" id="pickCancelBtn">Cancel picking</button>
     </div>
 
-    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="toast toast-off" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    <p class="sr-only" id="capAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
     <!-- A refused wide basemap view used to leave only the near-black map
          background. Keep the data gate, but make its reason and explicit
@@ -592,7 +593,7 @@
   <span class="tl-caption" id="captionText">radar off</span>
 </footer>
 
-<dialog id="summaryDialog" class="dialog summary-dialog" aria-labelledby="summaryTitle"><h2 id="summaryTitle">Situation summary</h2><p class="note" id="summaryStatus">No download needed.</p><textarea id="summaryText" readonly aria-label="Situation summary text"></textarea><div class="row"><button class="btn" id="summaryCopyBtn">Copy</button><button class="btn" id="summarySaveBtn">Save text</button><button class="btn" id="summaryCloseBtn">Close</button></div></dialog>
+<dialog id="summaryDialog" class="dialog summary-dialog" aria-labelledby="summaryTitle"><h2 id="summaryTitle">Situation summary</h2><p class="note" id="summaryStatus" role="status">No download needed.</p><textarea id="summaryText" readonly aria-label="Situation summary text"></textarea><div class="row"><button class="btn" id="summaryCopyBtn">Copy</button><button class="btn" id="summarySaveBtn">Save text</button><button class="btn" id="summaryCloseBtn">Close</button></div></dialog>
 <dialog id="savedDialog" class="dialog" aria-labelledby="savedDialogTitle"><h2 id="savedDialogTitle">Save place</h2><label for="savedNameIn">Local nickname</label><input id="savedNameIn" maxlength="160" type="text"><div id="savedReplace" hidden><label for="savedReplaceSelect">Eight places are saved. Choose one to replace</label><select class="wx-select" id="savedReplaceSelect"></select></div><p class="note" id="savedDialogStatus" role="status"></p><div class="row"><button class="btn" id="savedConfirmBtn">Save place</button><button class="btn" id="savedCancelBtn">Cancel</button></div></dialog>
 <dialog id="watchDetailDialog" class="dialog" aria-labelledby="watchDetailTitle"><h2 id="watchDetailTitle">Saved-place alerts</h2><div id="watchDetailBody"></div><div class="row"><button class="btn" id="watchViewBtn">View this location</button><button class="btn" id="watchDetailCloseBtn">Close</button></div></dialog>
 <!-- ============ shortcuts ============ -->
