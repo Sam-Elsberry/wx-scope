@@ -574,6 +574,24 @@ let map2, gl2, tilesLayerId, satLayerId;
   eq(moves.length, 1, 'moveend was relayed before the restored style loaded');
   gl2.fireStyleLoad();
   eq(moves.length, 2, 'moveend was not relayed once the restored style loaded');
+
+  // #58: opacity set while the context is gone must be re-applied on restore,
+  // since MapLibre restores the style as it was at the moment of loss.
+  const tl = Array.from(map2._layers)[0];
+  tl.setOpacity(0.9);
+  gl2.fire('webglcontextlost', {});
+  tl.setOpacity(0.3); // skipped: style not ready
+  eq(gl2.getLayer(tl._id).paint['raster-opacity'], 0.9, 'precondition: paint should be stale during loss');
+  gl2.fire('webglcontextrestored', {});
+  gl2.fireStyleLoad();
+  eq(gl2.getLayer(tl._id).paint['raster-opacity'], 0.3, 'opacity set during context loss was not re-applied on restore');
+
+  // #80: held must be a live getter on a real instance, not a copied undefined.
+  eq(tl.held, false, 'TileLayer.held was not false on a fresh layer');
+  tl.holdTiles();
+  eq(tl.held, true, 'TileLayer.held did not reflect holdTiles()');
+  tl.releaseTiles();
+  eq(tl.held, false, 'TileLayer.held did not reflect releaseTiles()');
 }
 
 /* ---------------------------------------------------------------------- *
