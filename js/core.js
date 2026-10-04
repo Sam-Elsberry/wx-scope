@@ -134,10 +134,16 @@ window.WX = window.WX || {};
      button has always written. Every surface that prints a temperature, speed,
      distance or height reads WX.units() at render time and repaints on the
      `units` event, so a toggle never leaves half the app in the old system. */
-  WX.units = () => WX.store.pick('units', ['imperial', 'metric'], 'imperial');
+  // Held in memory (read from storage once, on first use) so the toggle still
+  // works when storage refuses the write (private mode, quota): persisting is
+  // best-effort, the choice itself is not.
+  let currentUnits = null;
+  WX.units = () => currentUnits ||
+    (currentUnits = WX.store.pick('units', ['imperial', 'metric'], 'imperial'));
   WX.setUnits = function (next) {
     if (next !== 'imperial' && next !== 'metric') return;
     if (next === WX.units()) return;
+    currentUnits = next;
     WX.store.set('units', next);
     WX.emit('units', { units: next });
   };

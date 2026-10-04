@@ -285,8 +285,9 @@
      The source publishes only its current scan and keeps no archive we can ask
      for: the tile URL names the site's *latest* scan, whatever time it is
      requested. So a kept scan is the exact layer that was drawn, left on the
-     map at zero opacity like a cached composite frame, and held (mapgl.js
-     holdTiles()) so it can never fetch again — any tile it re-fetched would be
+     map at zero opacity like a cached composite frame, and frozen (mapgl.js
+     freezeTiles(): held for good, in-flight tiles discarded) so it can never
+     fetch again — any tile it re-fetched would be
      the source's newest scan under an older scan's label. Stepping is an
      opacity swap that costs nothing; a tile that was never loaded stays blank.
      Dropped on map:viewchange for the same reason as loop frames (§5.5). */
@@ -773,7 +774,9 @@
         P().readout + ' ' + WX.timeOf(shownEpoch()) + ' · ' + st.text;
       sev = worseSev(sev, st.sev);
       if (st.normal && !clockVerified()) { text += ' · unverified'; sev = worseSev(sev, 'warn'); }
-      if (tileHealth) text += tileHealth.state === 'partial' ? ' · gaps unknown' : ' · imagery unavailable here';
+      // tileHealth describes the live layer, so under a kept scan it says so.
+      if (tileHealth) text += (viewingKeptScan() ? ' · live scan:' : ' ·') +
+        (tileHealth.state === 'partial' ? ' gaps unknown' : ' imagery unavailable here');
       if (st.normal && siteUnconfirmed) { text += ' · source unconfirmed'; sev = worseSev(sev, 'warn'); }
     }
     // Tile health colours the strip even when no frame is on screen to describe.
@@ -1261,7 +1264,9 @@
       if (siteUnconfirmed) { text += ' · unconfirmed'; sev = worseSev(sev, 'warn'); }
     }
     if (tileHealth) {
-      text += tileHealth.state === 'partial' ? ' · TILE GAPS' : ' · TILES FAILED';
+      // tileHealth describes the live layer; a kept scan on screen is not it.
+      text += (viewingKeptScan() ? ' · LIVE SCAN' : ' ·') +
+        (tileHealth.state === 'partial' ? ' TILE GAPS' : ' TILES FAILED');
       sev = tileHealth.state === 'partial' ? worseSev(sev, 'warn') : 'bad';
     }
     el.textContent = text;
@@ -1808,10 +1813,16 @@
     // With "keep earlier scans" on, the outgoing verified layer of the same
     // site is kept (held, invisible) instead of removed. Another site's scans
     // are not this site's history, so a site change clears them.
+    // A kept scan the user stepped back to while this scan loaded stays on
+    // screen: the new scan becomes Live behind it (and the outgoing one is
+    // still kept), but only the user moves the view. Re-found by identity,
+    // since the 30-scan cap can shift indices.
+    const viewedEntry = viewingKeptScan() ? siteHistory[siteHistIdx] : null;
     if (previousLayer && previousLayer !== nextLayer &&
         !keepSiteScan(previousLayer, site, validEpoch)) map.removeLayer(previousLayer);
     if (activeSite && activeSite.site !== site.site) clearSiteHistory('');
-    siteHistIdx = null;
+    const keptIdx = viewedEntry ? siteHistory.indexOf(viewedEntry) : -1;
+    siteHistIdx = keptIdx >= 0 ? keptIdx : null;
     siteLayer = nextLayer;
     paintSiteOpacity();
     siteLayer._wxAcceptedCycle = siteLayer._wxTileStats.cycle;
@@ -1831,9 +1842,12 @@
 
     frameEpoch = validEpoch;
     siteUnconfirmed = false;
-    $('histTime').textContent = WX.timeOf(validEpoch);
-    captionShort(siteCaptionShort(site.site, validEpoch));
-    renderAge();
+    if (viewingKeptScan()) paintSiteView();     // the kept scan keeps its caption
+    else {
+      $('histTime').textContent = WX.timeOf(validEpoch);
+      captionShort(siteCaptionShort(site.site, validEpoch));
+      renderAge();
+    }
     renderLegend();
     renderCosts();
     renderMotionHint();
@@ -1855,7 +1869,10 @@
     if (activeSite.site !== nextSite.site || frameEpoch === nextEpoch) return false;
     // Only a layer that was committed as verified imagery is a scan.
     if (lyr._wxAcceptedCycle == null) return false;
-    if (typeof lyr.holdTiles === 'function') lyr.holdTiles();
+    // freezeTiles() also discards tiles already in flight, which would land
+    // with the source's newer scan; releaseTiles() never lifts it.
+    if (typeof lyr.freezeTiles === 'function') lyr.freezeTiles();
+    else if (typeof lyr.holdTiles === 'function') lyr.holdTiles();
     lyr.setOpacity(0);
     siteHistory.push({ layer: lyr, epoch: frameEpoch, site: activeSite.site });
     const map = WX.mapview.map;
@@ -2051,7 +2068,8 @@
     if (!activeSite || frameEpoch == null) return;
     radarClockSkewMs = Number.isFinite(clockSkewMs) ? clockSkewMs : null;
     siteUnconfirmed = false;
-    captionShort(siteCaptionShort(activeSite.site, frameEpoch));
+    // A kept scan the user is viewing keeps its own caption.
+    if (!viewingKeptScan()) captionShort(siteCaptionShort(activeSite.site, frameEpoch));
     captionAbout(siteAbout(activeSite.site, siteDistanceText(activeSite), ''));
     renderAge();
   }
@@ -2496,6 +2514,10 @@
         if (WX.data.capHit) return true;
         const result = await fetchValidTime(WX.nexrad.iemId(activeSite.site), code);
         if (!live() || P().code !== code || WX.data.capHit) return true;
+        // The user may have stepped back while the request was out. A step
+        // takes no load generation, so check again rather than rely on stale().
+        // (applySiteFrame keeps a kept scan chosen during its own wait.)
+        if (viewingKeptScan()) return true;
         if (!result.ok) {
           // A transport failure. Do not probe three more sites, do not remove
           // the last verified layer, and do report the failure so the interval
@@ -2928,18 +2950,25 @@
     },
     // Used by the clipboard summary in ui.js.
     summary() {
-      if (!open || frameEpoch == null) return null;
-      const age = radarNowS() - frameEpoch;
+      // Describes the scan on screen: a kept scan while one is viewed (its
+      // own time and age, marked not live), otherwise the committed frame.
+      const epoch = shownEpoch();
+      if (!open || epoch == null) return null;
+      const kept = viewingKeptScan() ? siteHistory[siteHistIdx] : null;
+      const age = radarNowS() - epoch;
       const stated = age < -SITE_MAX_FUTURE_S
         ? 'timestamp is ahead of the source clock'
         : WX.fmtAge(age) + ' old' + (clockVerified() ? '' : ', age unverified');
-      return P().tag + ' ' + P().readout + ' ' + WX.timeOf(frameEpoch) +
-        ' (' + stated + ')' +
-        (siteUnconfirmed ? ', UNCONFIRMED — source unreachable' : '') +
-        (tileHealth ? (tileHealth.state === 'partial'
-          ? ', DEGRADED — some visible imagery tiles failed'
-          : ', DEGRADED — visible imagery tiles failed') : '') +
-        (isSiteProduct() && activeSite ? ', site ' + activeSite.site : '') +
+      // Unconfirmed and tile health describe the live scan, so under a kept
+      // scan they are labelled as such.
+      const liveTag = kept ? ', live scan ' : ', ';
+      return P().tag + ' ' + P().readout + ' ' + WX.timeOf(epoch) +
+        ' (' + (kept ? 'KEPT SCAN, NOT LIVE, ' : '') + stated + ')' +
+        (siteUnconfirmed ? liveTag + 'UNCONFIRMED — source unreachable' : '') +
+        (tileHealth ? liveTag + (tileHealth.state === 'partial'
+          ? 'DEGRADED — some visible imagery tiles failed'
+          : 'DEGRADED — visible imagery tiles failed') : '') +
+        (kept ? ', site ' + kept.site : isSiteProduct() && activeSite ? ', site ' + activeSite.site : '') +
         (isSatProduct() ? ', ' + goesLabel(goesSat()) : '');
     },
     stepFrame(delta) {

@@ -489,6 +489,43 @@ let map2, gl2, tilesLayerId, satLayerId;
   eq(fetchCalls.length, before2, 'a held-then-aborted request fetched anyway');
   deepEq(events, [], 'a held-then-aborted request fired a spurious tileerror');
   layer.releaseTiles();
+
+  // A plain hold leaves a fetch already in flight alone (it is still the
+  // right image); freezeTiles() (a kept scan, §5.5) aborts it and discards
+  // the tile: it must not land under the kept layer as a tileload.
+  {
+    const loads = [];
+    const onLoad = () => loads.push('tileload');
+    const onErr = () => loads.push('tileerror');
+    layer.on('tileload', onLoad);
+    layer.on('tileerror', onErr);
+    const savedFetch = fetchImpl;
+    let fetchSignal = null;
+    fetchImpl = (url, init) => new Promise((resolve, reject) => {
+      fetchSignal = init.signal;
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+    const ac3 = new AbortController();
+    const pending3 = protocolFn({ url: 'wxtile://' + tilesLayerId + '/9/3/3' }, ac3);
+    await tick();
+    ok(fetchSignal && !fetchSignal.aborted, 'the in-flight tile fetch did not start');
+    layer.holdTiles();
+    ok(!fetchSignal.aborted, 'holdTiles() aborted a tile fetch already in flight');
+    layer.freezeTiles();
+    ok(fetchSignal.aborted, 'freezeTiles() did not abort a tile fetch already in flight');
+    let threw3 = null, result3 = null;
+    try { result3 = await pending3; } catch (e) { threw3 = e; }
+    ok(!threw3 && result3 && result3.data, 'a tile cut off by freezeTiles() was not handed back transparent');
+    deepEq(loads, [], 'a tile cut off by freezeTiles() fired tileload or tileerror');
+    layer.off('tileload', onLoad);
+    layer.off('tileerror', onErr);
+    fetchImpl = savedFetch;
+    // releaseTiles() (the view hold ending) must not lift a freeze.
+    layer.releaseTiles();
+    ok(layer._held === true, 'releaseTiles() lifted a freeze');
+    layer._frozen = false;
+    layer.releaseTiles();
+  }
 }
 
 /* ---------------------------------------------------------------------- *

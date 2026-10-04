@@ -61,9 +61,30 @@ WX.setUnits('metric');
 assert.strictEqual(unitEvents.length, 1, 'an unchanged choice must not emit');
 WX.setUnits('furlongs');
 assert.strictEqual(WX.units(), 'metric', 'an invalid unit system was accepted');
-storage.set('wxscope.units', '"furlongs"');
-assert.strictEqual(WX.units(), 'imperial', 'a corrupt stored value must fall back to imperial');
-WX.setUnits('imperial');
+// The choice lives in memory: a refused storage write (private mode, quota)
+// must not make the toggle do nothing.
+{
+  const setItem = context.localStorage.setItem;
+  context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  WX.setUnits('imperial');
+  context.localStorage.setItem = setItem;
+  assert.strictEqual(WX.units(), 'imperial', 'a failed storage write left the units toggle stuck');
+  assert.deepStrictEqual(unitEvents.map(e => e.units), ['metric', 'imperial'],
+    'a failed storage write suppressed the units event');
+}
+// A corrupt stored value falls back to imperial when first read.
+{
+  const ctx = Object.assign({}, context, {
+    window: { addEventListener() {} },
+    localStorage: Object.assign({}, context.localStorage, {
+      getItem(key) { return key === 'wxscope.units' ? '"furlongs"' : null; }
+    })
+  });
+  ctx.window.window = ctx.window;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'core.js'), 'utf8'), ctx, { filename: 'core.js' });
+  assert.strictEqual(ctx.window.WX.units(), 'imperial', 'a corrupt stored value must fall back to imperial');
+}
 
 assert.strictEqual(WX.fmtSpeed(100, 'imperial'), '62 mph');
 assert.strictEqual(WX.fmtSpeed(100, 'metric'), '100 km/h');
@@ -166,6 +187,15 @@ assert.strictEqual(T.classifyPressure(1000, 3000).label, 'low');
 assert.strictEqual(T.classifyPressure(1030, 3000).label, 'high');
 assert.strictEqual(T.classifyPressure(null, 3000), null);
 assert.strictEqual(T.pressureText(1013.25, 0), '29.92 inHg / 1.013 bar · normal');
+
+// Observation temperatures: only degC/degF are read; an unknown code is
+// missing, not silently taken as Celsius.
+assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degC', value: 10 }), 10);
+assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degF', value: 50 }), 10);
+assert.strictEqual(T.observationTempC({ value: 10 }), 10, 'an absent code is the default unit, as in quantity()');
+assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:K', value: 283.15 }), null,
+  'an unknown temperature unit was read as Celsius');
+assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degC', value: null }), null);
 
 (async () => {
   WX.conditions.initUI();

@@ -108,7 +108,8 @@ function harness(stored) {
     setOpacity(value) { this.opacity = value; return this; }
     bindTooltip() { return this; }
     holdTiles() { this.held = true; }
-    releaseTiles() { this.held = false; }
+    freezeTiles() { this.held = true; this.frozen = true; }
+    releaseTiles() { if (!this.frozen) this.held = false; }
   }
   class FakeMap {
     constructor() { this.layers = new Set(); this.zoom = 9; }
@@ -255,6 +256,7 @@ function enable(h) {
       assert.strictEqual(kept.removed, false, 'kept scan left the map');
       assert.strictEqual(kept.opacity, 0, 'kept scan drawn under the live one');
       assert.strictEqual(kept.held, true, 'kept scan can still fetch the source\'s newest tiles');
+      assert.strictEqual(kept.frozen, true, 'kept scan was only held: in-flight tiles could still land');
     }
     const live = h.tileLayers[2];
     assert.deepStrictEqual(h.visible(), [live]);
@@ -311,6 +313,52 @@ function enable(h) {
     assert.strictEqual(live.removed, false);
     assert.match(h.el('siteHistLabel').textContent, /cleared because the map moved/);
     assert.doesNotMatch(h.el('captionText').textContent, /KEPT/);
+  }
+
+  /* A poll already in flight when the user steps back never takes the view. */
+  {
+    // Stepped back while the scan-time request is out: nothing is bought.
+    const h = harness([['radarSiteHistory', true]]);
+    await openSite(h, now - 600);
+    await newerScan(h, now - 300);
+    let answer;
+    h.setFetcher(() => new Promise(resolve => { answer = resolve; }));
+    const polling = h.poll();
+    await until(() => typeof answer === 'function', 'poll did not ask for the scan time');
+    h.el('siteHistPrevBtn').onclick();
+    answer(site(now - 60));
+    assert.strictEqual(await polling, true);
+    assert.strictEqual(h.tileLayers.length, 2, 'poll bought a scan behind a kept scan chosen mid-request');
+    assert.strictEqual(h.hist().index, 0, 'poll moved the view off the kept scan');
+    assert.deepStrictEqual(h.visible(), [h.tileLayers[0]]);
+
+    /* summary() describes the kept scan on screen, not the live one. */
+    const text = h.WX.radar.summary();
+    assert.ok(text.includes('T' + (now - 600)), 'summary named the live scan time under a kept scan: ' + text);
+    assert.match(text, /KEPT SCAN, NOT LIVE/);
+    assert.match(text, /site KAAA/);
+    h.el('siteHistLiveBtn').onclick();
+    assert.doesNotMatch(h.WX.radar.summary(), /KEPT/);
+  }
+  {
+    // Stepped back while the new scan's tiles load: the scan is still kept
+    // and becomes Live behind it, but the kept scan stays on screen.
+    const h = harness([['radarSiteHistory', true]]);
+    await openSite(h, now - 600);
+    await newerScan(h, now - 300);
+    h.setFetcher(() => site(now - 60));
+    const polling = h.poll();
+    await until(() => h.tileLayers.length === 3, 'newer scan layer was not requested');
+    h.el('siteHistPrevBtn').onclick();
+    h.settle(h.tileLayers[2]);
+    assert.strictEqual(await polling, true);
+    assert.deepStrictEqual(h.hist().epochs, [now - 600, now - 300], 'the outgoing live scan was not kept');
+    assert.strictEqual(h.hist().index, 0, 'the poll jumped the view to Live');
+    assert.deepStrictEqual(h.visible(), [h.tileLayers[0]], 'the poll replaced the kept scan on screen');
+    assert.ok(h.el('captionText').textContent.includes('T' + (now - 600)) &&
+      /KEPT SCAN, NOT LIVE/.test(h.el('captionText').textContent), 'caption left the kept scan');
+    h.el('siteHistLiveBtn').onclick();
+    assert.deepStrictEqual(h.visible(), [h.tileLayers[2]], 'Live did not show the scan the poll drew');
   }
 
   /* Manual refresh while viewing a kept scan returns to Live first. */

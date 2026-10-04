@@ -216,9 +216,17 @@
   const speedKmh = q => quantity(q, { 'km_h-1': 1, 'm_s-1': 3.6, kn: 1.852, 'mi_h-1': 1.609344 });
   const pressureHpa = q => quantity(q, { Pa: 0.01, hPa: 1, mbar: 1 });
   const precipMm = q => quantity(q, { mm: 1, m: 1000, cm: 10, in: 25.4 });
+  // Same code rules as quantity(): degC and degF are converted, any other
+  // code is missing rather than guessed, and an absent code is the default
+  // unit (degC). Not quantity() itself only because °F needs an offset.
   const tempC = q => {
-    if (!q || q.value == null || !Number.isFinite(Number(q.value))) return null;
-    return /degF$/.test(String(q.unitCode || '')) ? (Number(q.value) - 32) * 5 / 9 : Number(q.value);
+    if (!q || typeof q !== 'object' || q.value == null || q.value === '') return null;
+    const n = Number(q.value);
+    if (!Number.isFinite(n)) return null;
+    const code = typeof q.unitCode === 'string' ? q.unitCode.replace(/^(wmoUnit|unit):/, '') : null;
+    if (code === null || code === 'degC') return n;
+    if (code === 'degF') return (n - 32) * 5 / 9;
+    return null;
   };
 
   function precipAmount(mm) {
@@ -1466,6 +1474,7 @@
   WX.test.classifyPressure = classifyPressure;
   WX.test.isaPressureHpa = isaPressureHpa;
   WX.test.pressureText = pressureText;
+  WX.test.observationTempC = tempC;
   WX.test.conditionsCacheKey = keyFor;
   WX.test.conditionsRefreshDecision = refreshDecision;
   WX.test.conditionsProductProvenance = productProvenance;
