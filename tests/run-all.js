@@ -119,6 +119,7 @@ function main() {
     ['emergency-tags.test.js', 'Emergency tag test failed'],
     ['conditions-regressions.test.js', 'Conditions regression test failed'],
     ['conditions-metadata.test.js', 'Conditions metadata/clock/remap regression test failed'],
+    ['conditions-units.test.js', 'Conditions units/pressure/station-report regression test failed'],
     ['accounting-occurrence.test.js', 'Request-occurrence accounting regression test failed'],
     ['mapview-safety.test.js', 'Map-view cap/schema regression test failed'],
     ['mapgl.test.js', 'MapLibre L-shim regression test failed'],

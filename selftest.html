@@ -547,8 +547,8 @@ window.__runWxSelftest = function () {
     // C07: a persisted grid point is held to the rules a fresh one passes.
     test('cached NWS metadata is validated like a fresh response', () => {
       const base = {
-        v: 3, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA',
-        timeZone: 'America/New_York',
+        v: 4, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test', city: 'Test, PA',
+        timeZone: 'America/New_York', elevation: 120,
         forecastUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast',
         hourlyUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast/hourly'
       };
@@ -556,7 +556,9 @@ window.__runWxSelftest = function () {
         Object.assign({}, base, { cachedAt: Date.now() + 3600000 }),
         Object.assign({}, base, { station: 'not a station' }),
         Object.assign({}, base, { forecastUrl: 'https://evil.test/forecast' }),
-        Object.assign({}, base, { timeZone: 'Not/AZone' })
+        Object.assign({}, base, { timeZone: 'Not/AZone' }),
+        Object.assign({}, base, { v: 3 }),
+        Object.assign({}, base, { elevation: 'high' })
       ];
       return WX.test.validateConditionsMeta(base) &&
         bad.every(record => WX.test.validateConditionsMeta(record) === null)

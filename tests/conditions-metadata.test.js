@@ -47,6 +47,9 @@ const WX = {
   },
   stampOf(value) { return String(value); },
   setTimeZone() {},
+  // core.js owns the app-wide units choice; mirror its contract here.
+  units() { return WX.store.pick('units', ['imperial', 'metric'], 'imperial'); },
+  setUnits(next) { WX.store.set('units', next); WX.emit('units', { units: next }); },
   discardResponse() {},
   geo: { COMPASS: ['N'] },
   on(name, fn) { (listeners[name] || (listeners[name] = [])).push(fn); },
@@ -100,7 +103,7 @@ const KEY = 'wx.40.0000,-75.0000';
 
 function goodMeta(extra) {
   return Object.assign({
-    v: 3, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test Field', city: 'Test, PA',
+    v: 4, cachedAt: Date.now(), station: 'KTEST', stationName: 'Test Field', city: 'Test, PA',
     timeZone: 'America/New_York',
     forecastUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast',
     hourlyUrl: 'https://api.weather.gov/gridpoints/PHI/1,1/forecast/hourly'

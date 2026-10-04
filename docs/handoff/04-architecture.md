@@ -7,7 +7,7 @@ Load order matters and is enforced by the `<script>` order in `index.html`:
 | File | Role |
 | --- | --- |
 | `js/mapgl.js` | Loads right after `vendor/maplibre-gl.js`. Panes, bottom to top: `basemapPane`, `satellitePane`, `outlookPane` (SPC), `tilePane` (radar), `overlayPane` (warnings, motion). Defines `window.L` — the small slice of the Leaflet API `mapview.js`, `radar.js` and `goes.js` call (map, tileLayer, circleMarker, polygon, polyline, layerGroup, geoJSON bounds) — on top of one MapLibre GL instance (#22). Fetches weather raster tiles itself via a `wxtile://` protocol handler for per-tile `tileload`/`tileerror` events, per-tile charging and the §5.10 hold queue; keeps zoom on Leaflet's 256px integer levels; does not relay MapLibre's `resize()` as a move. |
-| `js/core.js` | `$`, event bus, `WX.state`, localStorage, time-zone formatting, fetch wrappers, data meter + totals + cap, `WX.Poller`, `WX.geo`. |
+| `js/core.js` | `$`, event bus, `WX.state`, localStorage, units (`WX.units()`, `units` event, speed/distance/height formatters), time-zone formatting (and the situation summary's 24-hour `WX.withHoursClock`), fetch wrappers, data meter + totals + cap, `WX.Poller`, `WX.geo`. |
 | `js/nexrad.js` | WSR-88D site table, nearest-site lookup, `iemId()`. Pure data + maths. |
 | `js/gazetteer.js` | Offline city/ZIP search index and town-label population lookup, built from the US Census Bureau 2024 Gazetteer (`WX.gazetteer`). Two independent, priced, user-confirmed one-time downloads (places, ZIPs), shared by `location.js` search and `mapview.js` town labels; parses and searches/queries only — callers own the UI and the Download confirmation. |
 | `js/location.js` | Address search, map pin, GPS, manual entry, reverse lookup, saved places. |
@@ -60,6 +60,7 @@ Modules never reach into each other; they use `WX.on` / `WX.emit`.
 | `map:viewchange` | `movestart`/`zoomstart` — fires *before* the view moves, so listeners can drop cached layers before the map asks for tiles. `js/mapgl.js` tags MapLibre's own `resize()` events and does not relay them, so a layout reflow doesn't fire this. |
 | `map:viewsettled` | `moveend`/`zoomend`, after the destination zoom is authoritative. Cost/status consumers reprice here, never on the pre-move event, and `viewspend.js` decides here whether the destination is affordable. |
 | `timezone` | The location's IANA zone was resolved or cleared. Anything that has already printed a clock must reprint it. |
+| `units` | `{units: 'imperial'\|'metric'}` — the app-wide units choice changed (`WX.setUnits`, driven by the °F/°C button in the Conditions panel). Read the current choice with `WX.units()` at render time; anything that has printed a temperature, speed, distance or height must reprint it (conditions, forecast/hourly, radar site picker and caption, storm motion). Shared formatters: `WX.fmtSpeed`, `WX.fmtDistKm`, `WX.fmtHeightM`. |
 | `saved:changed` | The saved-places list changed; the watchlist reprices itself. |
 | `tiles:measured` | A real per-tile byte count arrived; meter and cost ceiling update. |
 | `data:cap` / `data:uncap` | The cap was crossed / cleared. Payload names the scope. |
