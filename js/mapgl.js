@@ -50,7 +50,9 @@
   const PROTOCOL = 'wxtile';
   // Bottom to top. A layer in a pane is inserted just below the next pane's
   // anchor, so later layers in the same pane draw on top, as in Leaflet.
-  const PANES = ['basemapPane', 'satellitePane', 'tilePane', 'overlayPane'];
+  // outlookPane holds the opt-in SPC risk areas (js/spc.js): above GOES and
+  // the basemap, beneath radar and the NWS warning polygons.
+  const PANES = ['basemapPane', 'satellitePane', 'outlookPane', 'tilePane', 'overlayPane'];
   const WHEEL_STEP_MS = 280;
 
   let seq = 0;
@@ -729,7 +731,8 @@
         const o = this.options;
         glMap.addSource(this._id, { type: 'geojson',
           data: { type: 'Feature', properties: {}, geometry: this._geometry() } });
-        const before = map._beforeFor('overlayPane');
+        // Paths draw in overlayPane unless they name another pane.
+        const before = map._beforeFor(PANES.indexOf(o.pane) >= 0 ? o.pane : 'overlayPane');
         if (this._kind === 'polygon') {
           glMap.addLayer({ id: this._id + '-fill', type: 'fill', source: this._id,
             paint: { 'fill-color': o.fillColor || o.color, 'fill-opacity': Number(o.fillOpacity) } }, before);

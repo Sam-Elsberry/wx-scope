@@ -136,6 +136,23 @@
         </label>
         <div class="watch" id="watchList" hidden></div>
         <p class="sr-only" id="watchAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <details class="settings" id="spcDetails"><summary>Severe outlook and storm reports <span>SPC</span></summary>
+          <div class="row">
+            <label class="row-k" for="outlookDay">day</label>
+            <select id="outlookDay" class="wx-select grow">
+              <option value="1">Day 1 (today)</option>
+              <option value="2">Day 2 (tomorrow)</option>
+              <option value="3">Day 3</option>
+            </select>
+            <button class="btn xs" id="outlookBtn" aria-pressed="false" disabled>Show outlook (~10 KB)</button>
+          </div>
+          <p class="note" id="outlookStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div id="outlookLegend" hidden></div>
+          <button class="btn xs grow" id="reportsBtn" aria-pressed="false" disabled>Show today&rsquo;s storm reports (~5&ndash;140 KB)</button>
+          <p class="note" id="reportsStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div id="reportsLegend" hidden></div>
+          <p class="note">Drawn on the map. One download each time you press; nothing refreshes by itself. <button type="button" class="info" data-tip="The Storm Prediction Center&rsquo;s forecast risk areas and today&rsquo;s preliminary tornado, wind and hail reports. National files, so the size does not depend on your location. A forecast outlook is not a warning." aria-label="The Storm Prediction Center&rsquo;s forecast risk areas and today&rsquo;s preliminary tornado, wind and hail reports. National files, so the size does not depend on your location. A forecast outlook is not a warning.">i</button></p>
+        </details>
       </div>
     </details>
 
@@ -210,6 +227,8 @@
             <tr><td>place search</td><td class="cost-v" id="costSearch">proxy required</td></tr>
             <tr><td>name location</td><td class="cost-v" id="costName">proxy required</td></tr>
             <tr><td>check watchlist</td><td class="cost-v" id="costWatch">&mdash;</td></tr>
+            <tr><td>SPC outlook</td><td class="cost-v" id="costOutlook">~10 KB per press</td></tr>
+            <tr><td>SPC storm reports</td><td class="cost-v" id="costReports">~5&ndash;140 KB per press</td></tr>
           </table>
           <p class="note">Worst-case figures. Tiles already loaded are free.</p>
           <p class="note">≈ marks estimated totals. <button type="button" class="info" data-tip="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case." aria-label="Browsers can hide transfer size or whether the cache answered. Caps use the cautious estimate; the quotes above stay worst-case.">i</button></p>
@@ -265,6 +284,7 @@
         <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> &middot;
         <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM</a> &middot;
         <a href="https://www.earthdata.nasa.gov/" target="_blank" rel="noopener">NASA GIBS</a> &middot;
+        <a href="https://www.spc.noaa.gov/" target="_blank" rel="noopener">SPC</a> &middot;
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM/ODbL</a> &middot;
         <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></span>
       <span><a href="vendor/maplibre-gl-LICENSE.txt">MapLibre GL license</a></span>
@@ -574,6 +594,7 @@
 <script defer src="js/conditions.js"></script>
 <script defer src="js/alerts.js"></script>
 <script defer src="js/mapview.js"></script>
+<script defer src="js/spc.js"></script>
 <script defer src="js/viewspend.js"></script>
 <script defer src="js/radar.js"></script>
 <script defer src="js/goes.js"></script>

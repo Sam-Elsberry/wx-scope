@@ -68,6 +68,7 @@ one-folder-of-scripts convention is still the point.
 | `js/conditions.js` | Current observation from the nearest NWS station, forecast, hourly strip. |
 | `js/alerts.js` | api.weather.gov: fetch, list, expiry, offline cache, new-alert badges, urgent banner, notifications, watchlist. |
 | `js/mapview.js` | Map lifecycle (against the `js/mapgl.js` adapter), NWS warning polygons, storm-motion annotation, OSM town labels. |
+| `js/spc.js` | Opt-in SPC layers: the Day 1–3 categorical severe outlook and today's preliminary storm reports, one download per press, drawn on the map. |
 | `js/radar.js` | Radar products, history scrubbing, staleness, storm motion, auto-poll, cost estimates, and the verified GIBS source adapter. |
 | `js/goes.js` | Independent, opt-in GOES cloud overlay lifecycle, controls, opacity, status, and pricing. |
 | `js/ui.js` | Side panel, keyboard shortcuts, situation summary, data-cap response, service worker, boot. |
@@ -407,6 +408,34 @@ arrival timing are estimates, not exact valid-time calculations.
 Deliberately manual: automatic cell tracking would mean correlating two upscaled
 rendered images and reporting a number nobody could stand behind.
 
+### Severe outlook and storm reports
+
+ALERTS has a **Severe outlook and storm reports** disclosure with two opt-in
+buttons from the Storm Prediction Center. Both stay disabled until the map
+exists, both are national files (the size does not depend on where you are),
+and each press is exactly one download — nothing refreshes by itself.
+
+- **Show outlook (~10 KB)** draws SPC's categorical convective outlook for the
+  day you pick (Day 1, 2 or 3): general thunder, marginal, slight, enhanced,
+  moderate and high risk, in SPC's own colours, with a small key. The areas sit
+  beneath radar and beneath NWS warning polygons, because a forecast outlook is
+  not a warning. The status line names the day, when SPC issued it, the period
+  it is valid for and when you downloaded it, and says so once it has expired.
+  Picking another day withdraws a shown outlook rather than downloading one;
+  press the button again for the new day. **Hide outlook** is free.
+- **Show today's storm reports (~5–140 KB)** downloads SPC's preliminary
+  tornado, wind and hail reports since 12Z (measured 3.8–139 KB across ten
+  days, so the button quotes a range). Dots are red for tornado, blue for wind
+  and green for hail; hover one for the time (UTC), place, magnitude and the
+  report's own remarks. Only reports in the current view are drawn — the 300
+  nearest the map centre when there are more — and panning or zooming redraws
+  them from what was already downloaded, for free.
+
+Bytes are charged to **SPC** in the DATA panel, and the cost table lists both.
+A set cap does not lock you out of a button press (it is a guard against
+background drip), but in Metered mode the price on the button says when a
+download would go past it.
+
 ## Data sources
 
 | What | Where | Notes |
@@ -414,6 +443,8 @@ rendered images and reporting a number nobody could stand behind.
 | Alerts | `api.weather.gov/alerts/active` | US only; returns HTTP 400 elsewhere. ~2.6 KB. |
 | Conditions | `api.weather.gov` points → stations → observations | ~10 KB the first time here (setup ~7.5 KB + observation ~2.5 KB), ~2.5 KB after, up to ~12.5 KB when the 7-day metadata TTL has expired and the station has to be re-resolved. A station with no recent observation is not a stale mapping, so it is not re-resolved on every retry. |
 | Forecast | `api.weather.gov` `/forecast` | ~1.5 KB, opt-in; °F/°C follows the panel toggle. |
+| Severe outlook | `www.spc.noaa.gov` `dayNotlk_cat.nolyr.geojson` | Opt-in button in ALERTS, ~10 KB per press, Days 1–3. SPC's categorical risk areas in SPC's colours, drawn beneath warning polygons. Never refreshes by itself. |
+| Storm reports | `www.spc.noaa.gov` `climo/reports/today.csv` | Opt-in button in ALERTS. 3.8–139 KB measured across ten days, so the button quotes a range. Today's preliminary tornado/wind/hail reports; only those in view are drawn (nearest 300), redrawn from memory when the map settles. |
 | Hourly | `api.weather.gov` `/forecast/hourly` | ~4.7 KB, opt-in; values always include the selected unit. |
 | Composite | RainViewer mosaic | Worldwide. Native tiles stop at z7; upscaled above that. Panning or zooming holds the layer and quotes the new view above the **ask above** threshold. |
 | Site / velocity | Iowa Environmental Mesonet RIDGE | US NEXRAD only, single site, current scan only. Tiles come straight from IEM; the ~150 B scan-time metadata goes through `serve.py`, which forwards IEM's clock (IEM does not expose it to browsers). Without `serve.py` the app refuses the imagery rather than trust the device clock. |

@@ -316,8 +316,9 @@ let map2, gl2, tilesLayerId, satLayerId;
     'a default-pane (tilePane) tile layer was not inserted before the overlayPane anchor');
 
   satLayerId = gl2._layerOrder[1];
-  eq(gl2._layers.get(satLayerId).beforeId, 'wx-pane-tilePane',
-    'a satellitePane tile layer was not inserted before the tilePane anchor');
+  // The SPC outlook pane (js/spc.js) sits between GOES and radar.
+  eq(gl2._layers.get(satLayerId).beforeId, 'wx-pane-outlookPane',
+    'a satellitePane tile layer was not inserted before the outlookPane anchor');
 
   L.__t2 = { layer, satLayer };
 }
@@ -572,6 +573,17 @@ let map2, gl2, tilesLayerId, satLayerId;
   ok(lineLayer, 'L.polygon did not add a line layer');
   deepEq(lineLayer.paint['line-dasharray'], [3, 2],
     'dashArray "6 4" at weight 2 was not scaled to [3, 2] line-dasharray units');
+  // A default polygon (NWS warnings) draws at the top of overlayPane; one
+  // that names outlookPane (SPC risk areas) goes beneath radar and warnings.
+  eq(gl2._layers.get(polyId + '-fill').beforeId, undefined, 'a default-pane polygon was not drawn in overlayPane (top)');
+  const outlookPoly = L.polygon(rings, { pane: 'outlookPane', color: '#005500', fillColor: '#66a366' });
+  outlookPoly.addTo(map2);
+  const outlookId = Array.from(gl2._sources.keys()).filter(id => id.startsWith('wx-polygon-')).pop();
+  eq(gl2._layers.get(outlookId + '-fill').beforeId, 'wx-pane-tilePane',
+    'an outlookPane polygon fill was not inserted before the tilePane anchor');
+  eq(gl2._layers.get(outlookId + '-line').beforeId, 'wx-pane-tilePane',
+    'an outlookPane polygon line was not inserted before the tilePane anchor');
+  map2.removeLayer(outlookPoly);
 }
 
 /* ---------------------------------------------------------------------- *

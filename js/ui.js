@@ -955,6 +955,7 @@
     WX.conditions.initUI();
     WX.alerts.initUI();
     WX.mapview.initUI();
+    if (WX.spc && WX.spc.initUI) WX.spc.initUI();
     WX.radar.initUI();
     if (WX.goes && WX.goes.initUI) WX.goes.initUI();
     // Last of the map modules on purpose: radar and GOES register their paid
