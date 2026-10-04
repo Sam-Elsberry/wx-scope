@@ -108,6 +108,7 @@ function main() {
     ['cross-tab-accounting.test.js', 'Cross-tab accounting regression test failed'],
     ['no-lock-ledger.test.js', 'No-lock ledger identity regression test failed'],
     ['fetch-body-lifetime.test.js', 'Fetch body-lifetime regression test failed'],
+    ['slow-download-timeout.test.js', 'Slow-download idle timeout / single-charge test failed'],
     ['ui-boot.test.js', 'UI boot-order regression test failed'],
     ['ui-service-worker.test.js', 'UI/service-worker lifecycle regression test failed'],
     ['ui-accessibility-layout.test.js', 'UI accessibility/layout regression test failed'],

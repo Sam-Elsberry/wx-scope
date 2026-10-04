@@ -43,3 +43,10 @@ if (!showFrame.includes('exposeFrameTime(frame, i, !!(opts && opts.announce))') 
   throw new Error('user-initiated timeline commits do not announce frame timestamps');
 }
 console.log('PASS timeline exposes and politely announces frame timestamps');
+
+// #52: the runtime check for the destination-zoom quote lives in radar-site-quote.test.js.
+if (!source.includes('function tilesForLayer(maxNativeZoom, padding, zoomCap)') ||
+    !source.includes('zoom = Math.min(zoom, zoomCap)')) {
+  throw new Error('tilesForLayer lost its zoomCap parameter (#52)');
+}
+console.log('PASS tilesForLayer keeps the zoomCap seam (#52)');

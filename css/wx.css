@@ -1037,6 +1037,8 @@ body.measuring #map .maplibregl-canvas-container{cursor:cell;}
   box-shadow:var(--shadow);
   color:var(--text);font-size:12.5px;white-space:nowrap;
 }
+/* Faded, not display:none/hidden, so the live region stays in the a11y tree (#61). */
+.toast.toast-off{opacity:0;pointer-events:none;}
 
 /* ---------- spinner ---------- */
 .spin{

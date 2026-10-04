@@ -395,8 +395,11 @@
      both because its tiles no longer describe what is on screen, and because a
      stale basemap under moved radar is the same class of lie as a stale radar
      frame. A cheap view is bought back immediately and silently; an expensive
-     one waits behind a priced button. Anything the browser already holds comes
-     back from its cache, and the meter only charges transfers it can prove. */
+     one waits behind a priced button. Rebuilding re-requests every visible
+     tile, and the basemap's worker fetches expose no transfer size, so each
+     request is charged the per-zoom estimate after 5 s unless timing proves
+     otherwise, including browser-cache hits and requests a later gesture
+     aborted. That overcounts (#56) but never undercounts. */
   function reconcileBasemap(opts) {
     if (!map) return;
     const forced = !!(opts && opts.forced);

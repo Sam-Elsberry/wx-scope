@@ -181,6 +181,14 @@
     // A successful explicit choice owns the location. A GPS request already
     // in flight must not replace it when its callback eventually arrives.
     if (source !== 'gps') gpsSeq++;
+    // Choosing the place already selected is not a move (#51): every
+    // `location` listener treats the event as "new place, forget everything",
+    // which would wipe a live alert list for a point that did not change.
+    const same = Number.isFinite(WX.state.lat) && Number.isFinite(WX.state.lon) &&
+      WX.state.lat === la && WX.state.lon === lo;
+    // The checked/not-checked wording describes real state this call does not
+    // change when the place is the same, so keep what was already shown.
+    const wasUnchecked = /weather not checked\.$/.test($('locText').textContent || '');
     WX.state.lat = la;
     WX.state.lon = lo;
     placeName = locationName(opts.name);
@@ -191,7 +199,7 @@
     $('locSourceTag').textContent = source;
     // Unmetered, ui.js loads the weather straight away, so don't claim otherwise.
     $('locText').textContent = (placeName || 'Location set') +
-      (WX.metered && !WX.metered.on ? '.' : ' · weather not checked.');
+      ((same ? !wasUnchecked : WX.metered && !WX.metered.on) ? '.' : ' · weather not checked.');
     ['latIn','lonIn'].forEach(id => $(id).setAttribute('aria-invalid', 'false'));
     $('nameLocBtn').hidden = !!placeName;
     $('nameLocBtn').disabled = !geocoderAllowed();
@@ -201,7 +209,21 @@
     if (opts.persist !== false) {
       WX.store.set('location', { lat: la, lon: lo, source: source, name: placeName });
     }
-    WX.emit('location', { lat: la, lon: lo, source: source, name: placeName });
+    if (same) {
+      // Label and persisted record are updated above; just bring the map back
+      // to the place without resetting any module's data.
+      const m = WX.mapview && WX.mapview.map;
+      if (m) m.setView([la, lo], m.getZoom());
+      else if (WX.mapview && typeof WX.mapview.ensure === 'function') {
+        // mapview's `location` listener would have created the map here.
+        const opened = WX.mapview.ensure();
+        if (opened && WX.store.get('townLabels', false) === true &&
+            typeof WX.mapview.setLabelsEnabled === 'function') WX.mapview.setLabelsEnabled(true);
+      }
+      refreshShareButton();
+    } else {
+      WX.emit('location', { lat: la, lon: lo, source: source, name: placeName });
+    }
 
     // Naming is deliberately separate. Sending precise coordinates to a third
     // party is never an automatic consequence of GPS, a pin, restore, or typing.

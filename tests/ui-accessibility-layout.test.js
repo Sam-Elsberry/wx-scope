@@ -114,5 +114,22 @@ if (150 + 340 !== 490 || 46 + 490 + 78 <= 256) {
   throw new Error('narrow-layout reachability model did not overflow cleanly');
 }
 
+// #61: live regions must be rendered (not hidden/display:none) to be announced.
+const toastTag = html.match(/<div\b[^>]*id="toast"[^>]*>/i);
+if (!toastTag || /\bhidden\b/.test(toastTag[0]) || !/role="status"/.test(toastTag[0]) ||
+    !/\.toast\.toast-off\s*\{[^}]*opacity:0/.test(css) || /\.toast[^{]*\{[^}]*display:none/.test(css)) {
+  throw new Error('toast live region is not always rendered');
+}
+const capTag = html.match(/<p\b[^>]*id="capAnnounce"[^>]*>/i);
+if (!capTag || /\bhidden\b/.test(capTag[0]) || !/role="status"/.test(capTag[0]) || !/sr-only/.test(capTag[0])) {
+  throw new Error('cap announcement node is not an always-rendered sr-only status');
+}
+const sumTag = html.match(/<p\b[^>]*id="summaryStatus"[^>]*>/i);
+if (!sumTag || !/role="status"/.test(sumTag[0])) throw new Error('#summaryStatus has no role="status"');
+const uiJs = fs.readFileSync(path.join(root, 'js', 'ui.js'), 'utf8');
+if (!/announceCap\(\$\('capNote'\)\.textContent\)/.test(uiJs) || /el\.hidden = (true|false)/.test(uiJs.slice(uiJs.indexOf('WX.toast'), uiJs.indexOf('WX.toast') + 900))) {
+  throw new Error('cap is not announced or toast still toggles hidden');
+}
+
 console.log('PASS named dialogs, complete Layers control, explicit basemap fallback, ' +
   'satellite-neutral controls, and 320×256 scroll/reflow contract');

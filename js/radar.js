@@ -814,9 +814,10 @@
   // overstates the radar cost by more than an order of magnitude.
   const DEFAULT_ZOOM = 11;
 
-  function tilesForLayer(maxNativeZoom, padding) {
+  function tilesForLayer(maxNativeZoom, padding, zoomCap) {
     const map = WX.mapview.map;
-    const zoom = map ? map.getZoom() : DEFAULT_ZOOM;
+    let zoom = map ? map.getZoom() : DEFAULT_ZOOM;
+    if (zoomCap != null) zoom = Math.min(zoom, zoomCap);
     const px = 256 * Math.pow(2, Math.max(0, zoom - maxNativeZoom));
     const el = $('map');
     const scale = 1 + 2 * (padding || 0);
@@ -858,6 +859,29 @@
     return { tiles: tiles, ceiling: tiles * basemapTileBytes() };
   }
   function productNativeZoom() { return P().nativeZoom; }
+  /* #52: opening a site product zooms the map out to SITE_VIEW_ZOOM (openSiteProduct,
+     fit:true), so the tiles bought are the ones the z9 view covers, not the
+     current closer view's. Quote the destination. Once a site layer is showing
+     no fit happens and the current view is what a refresh buys. A product
+     switch or location change while open also fits, so a quote is destination-
+     priced whenever the next load will fit (no layer showing, or a switch in
+     flight); the buttons price their own target the same way. */
+  function quoteZoomCap() {
+    return isSiteProduct() && !(open && activeLayer() && !switchBusy) ? SITE_VIEW_ZOOM : null;
+  }
+  const productButtonTitles = {};
+  function renderProductButtonPrices() {
+    ['site', 'vel'].forEach(k => {
+      const btn = $(PRODUCT_BUTTON_ID[k]);
+      if (!btn || typeof btn.setAttribute !== 'function') return;
+      if (!(k in productButtonTitles)) productButtonTitles[k] = btn.title || '';
+      const prod = PRODUCTS[k];
+      const bytes = tilesForLayer(prod.nativeZoom, 0, SITE_VIEW_ZOOM) * ceilingFor(prod.source, prod.tileBytes);
+      const price = 'up to ~' + WX.fmtBytes(bytes) + ' tiles at storm-scale view';
+      btn.title = (productButtonTitles[k] ? productButtonTitles[k] + ' - ' : '') + price;
+      btn.setAttribute('aria-label', (k === 'site' ? 'Single-site' : 'Velocity') + ', ' + price);
+    });
+  }
 
   /* ---------- the loop window ----------
      Filling all thirteen frames is the single most expensive thing this app can
@@ -880,7 +904,8 @@
   function renderCosts() {
     const baseQuote = basemapQuote();
     const baseTiles = baseQuote.tiles;
-    const radarTiles = tilesForLayer(productNativeZoom());
+    const radarTiles = tilesForLayer(productNativeZoom(), 0, quoteZoomCap());
+    renderProductButtonPrices();
     const base = baseQuote.ceiling;
     const frame = radarTiles * productTileBytes();
     const overhead = isSiteProduct() ? 'up to ' + SITE_MAX_PROBES + ' small site metadata requests' :
