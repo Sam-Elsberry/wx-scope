@@ -257,4 +257,34 @@ const move = () => { WX.emit('map:viewchange'); WX.emit('map:viewsettled'); };
   assert.strictEqual(orphan.releases, 0, 'a destroyed map\'s adopted layer was released into the next view');
 }
 
+/* ---- 10. a GOES candidate still loading is held and priced (#57) ---- */
+{
+  // goes.js targets() is [layer, pendingLayer]; quote() prices a load in flight.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'goes.js'), 'utf8');
+  assert.ok(/targets\(\)\s*\{\s*return \[layer, pendingLayer\]\.filter\(Boolean\)/.test(src),
+    'goes.js targets() no longer names the pending candidate');
+  assert.ok(/requested && loading && pendingLayer/.test(src), 'goes.js quote() no longer prices a load in flight');
+  // Gate behaviour with such an entry: the pending layer is held at the gesture
+  // and released exactly once when the view is authorized.
+  const pending = fakeLayer();
+  let pendingNow = pending;
+  WX.viewspend.register({
+    key: 'goes-pending', label: 'satellite loading',
+    quote() { return pendingNow ? { expected: 900 * 1024, ceiling: 900 * 1024 } : null; },
+    targets() { return [pendingNow].filter(Boolean); }
+  });
+  radarQuote = null; goesQuote = null;
+  move();
+  assert.strictEqual(pending.held, true, 'a gesture during a GOES open did not hold the candidate');
+  assert.strictEqual(gate().hidden, false, 'a loading candidate was not priced');
+  element('viewSpendLoadBtn').onclick();
+  assert.strictEqual(pending.held, false, 'authorizing left the candidate queued');
+  assert.strictEqual(pending.releases, 1, 'the candidate was not released exactly once');
+  // Aborted candidate: nothing to hold, no leaked hold, gate stays quiet.
+  pendingNow = null;
+  move();
+  assert.strictEqual(WX.test.viewSpendHeld(), false, 'an aborted candidate leaked a hold');
+  assert.strictEqual(pending.releases, 1, 'an aborted candidate was released again');
+}
+
 console.log('PASS view-spend gate (§5.10: radar/GOES quote a gesture before spending)');
