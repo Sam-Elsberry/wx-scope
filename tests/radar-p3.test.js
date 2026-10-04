@@ -43,3 +43,12 @@ if (!showFrame.includes('exposeFrameTime(frame, i, !!(opts && opts.announce))') 
   throw new Error('user-initiated timeline commits do not announce frame timestamps');
 }
 console.log('PASS timeline exposes and politely announces frame timestamps');
+
+// #52: a site product opens at SITE_VIEW_ZOOM, so its quote must be priced there.
+if (!source.includes('function tilesForLayer(maxNativeZoom, padding, zoomCap)') ||
+    !source.includes('zoom = Math.min(zoom, zoomCap)') ||
+    !/function quoteZoomCap\(\)\s*\{\s*return isSiteProduct\(\) && !\(open && activeLayer\(\)\) \? SITE_VIEW_ZOOM : null;/.test(source) ||
+    !source.includes('const radarTiles = tilesForLayer(productNativeZoom(), 0, quoteZoomCap());')) {
+  throw new Error('site-product cost quote is not priced at the SITE_VIEW_ZOOM destination view');
+}
+console.log('PASS site-product quote uses the destination zoom (#52)');
