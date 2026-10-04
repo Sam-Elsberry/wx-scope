@@ -100,6 +100,7 @@ function main() {
     ['selftest-bootstrap.test.js', 'Self-test worker bootstrap regression test failed'],
     ['shell-budget.test.js', 'Offline-shell budget invariant failed'],
     ['location-races.test.js', 'Location race regression test failed'],
+    ['share-link.test.js', 'Share-link build/parse test failed'],
     ['gazetteer-search.test.js', 'Offline gazetteer city/ZIP search regression test failed'],
     ['core-lifecycle.test.js', 'Core lifecycle regression test failed'],
     ['cross-tab-accounting.test.js', 'Cross-tab accounting regression test failed'],

@@ -232,6 +232,13 @@ the two cannot drift apart:
 | `F5` | refresh visible weather layers (works even with a dialog open) |
 | `Esc` | close the innermost dialog, detail or menu, or cancel picking / measuring |
 
+- **Copy a link to this view** (Location panel): coordinates (4 decimal
+  places) and the radar product only, in the `#` part of the address so it is
+  never sent to a server. Opening it sets that location as if you had typed
+  it and remembers the product; it does not open radar. Opening it costs what
+  opening the app costs. A malformed link is ignored. If the browser refuses
+  clipboard access, the link is shown for you to select.
+
 ### Three radar products
 
 `1` **composite** — RainViewer's national mosaic. Works worldwide, has ~2 hours
