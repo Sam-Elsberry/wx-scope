@@ -36,6 +36,7 @@ The focused harnesses are the ones to extend rather than duplicate:
 | `tests/cross-tab-accounting.test.js` | Concurrent additive ledgers, storage synchronization, cap tightening, reset/compaction ownership including overlapping clears, and midnight rollover. |
 | `tests/no-lock-ledger.test.js` | The no-Web-Locks path across *boots*: one key per tab over many reloads, additivity between tabs and duplicated tabs, and collection of out-of-window records. Each boot is a fresh VM context over one shared localStorage. |
 | `tests/fetch-body-lifetime.test.js` | Timeout and caller-abort ownership through body consumption; non-OK, malformed-body and connection-state classification. |
+| `tests/emergency-tags.test.js` | Emergency tag derivation: each damage-threat parameter, the description/headline fallback, precedence, no-tag and malformed parameters. |
 | `tests/alerts-regression.test.js` | D01–D04/D22 clock, expiry, schema, exact-point cache and unchecked-provenance behavior, plus malformed cache/fallback state. |
 | `tests/location-races.test.js` | Search/reverse aborts, stale completion ownership, proxy validation, persisted/saved-place schemas and geocoder response validation. |
 | `tests/conditions-metadata.test.js` | Cached grid-point validation, observation source clock, and bounded metadata remaps for observation/forecast/hourly. |

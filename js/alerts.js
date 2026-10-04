@@ -133,6 +133,48 @@
     return Object.prototype.hasOwnProperty.call(SEV_RANK, value) ? value : 'Unknown';
   }
 
+  /* ---------- emergency tags ----------
+     NWS flags the worst warnings in `properties.parameters` (each value is an
+     array of strings) and repeats it in the description text. One tag per
+     alert, most severe wins. Parameters of any other shape are ignored, not
+     fatal: this is an optional enrichment, so a malformed one must not blank
+     the whole alert list the way a missing event name does. The tag is derived
+     on demand from the feature already cached, so the cache shape is unchanged. */
+  const TAG_RANK = { 'TORNADO EMERGENCY': 5, 'FLASH FLOOD EMERGENCY': 4, 'DESTRUCTIVE': 3, 'PDS': 2, 'CONSIDERABLE': 1 };
+  const THREAT_PARAMS = [
+    ['tornadoDamageThreat', { CATASTROPHIC: 'TORNADO EMERGENCY', CONSIDERABLE: 'CONSIDERABLE' }],
+    ['flashFloodDamageThreat', { CATASTROPHIC: 'FLASH FLOOD EMERGENCY', CONSIDERABLE: 'CONSIDERABLE' }],
+    ['thunderstormDamageThreat', { DESTRUCTIVE: 'DESTRUCTIVE', CONSIDERABLE: 'CONSIDERABLE' }]
+  ];
+  const TAG_TEXT = [
+    [/TORNADO EMERGENCY/i, 'TORNADO EMERGENCY'],
+    [/FLASH FLOOD EMERGENCY/i, 'FLASH FLOOD EMERGENCY'],
+    [/PARTICULARLY DANGEROUS SITUATION/i, 'PDS']
+  ];
+  function emergencyTag(f) {
+    const p = f && f.properties;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    let best = null;
+    const consider = tag => { if (!best || TAG_RANK[tag] > TAG_RANK[best]) best = tag; };
+    const params = p.parameters;
+    if (params && typeof params === 'object' && !Array.isArray(params)) {
+      THREAT_PARAMS.forEach(([name, map]) => {
+        const values = Object.prototype.hasOwnProperty.call(params, name) ? params[name] : null;
+        if (!Array.isArray(values)) return;
+        values.forEach(v => {
+          const key = typeof v === 'string' ? v.trim().toUpperCase() : '';
+          if (Object.prototype.hasOwnProperty.call(map, key)) consider(map[key]);
+        });
+      });
+    }
+    const haystack = text(p.headline) + '\n' + text(p.description);
+    TAG_TEXT.forEach(([re, tag]) => { if (re.test(haystack)) consider(tag); });
+    return best;
+  }
+  function emergencyBadge(tag) {
+    return tag ? '<span class="emerg-badge">' + WX.escapeHtml(tag) + '</span>' : '';
+  }
+
   /* ---------- fetch ---------- */
   // Returns false on a genuine network failure so the poller backs off; "no
   // alerts here" is a success, because it proves the connection works.
@@ -471,7 +513,8 @@
       urgent.forEach(f => {
         const p = f.properties || {};
         try {
-          const n = new Notification(p.event || 'Weather alert', {
+          const tag = emergencyTag(f);
+          const n = new Notification((tag ? tag + ' \u2014 ' : '') + (p.event || 'Weather alert'), {
             body: (p.headline || '').slice(0, 180),
             tag: f.id,          // the same alert re-polled must not stack up
             icon: 'icons/icon-192.png'
@@ -541,6 +584,7 @@
           '<button class="alert-head" aria-expanded="' + String(expandedIds.has(String(f.id))) + '">' +
             '<span class="alert-chev">&#9656;</span>' +
             '<span class="alert-name">' + WX.escapeHtml(text(p.event) || 'Weather alert') + '</span>' +
+            emergencyBadge(emergencyTag(f)) +
             (newIds.has(f.id) ? '<span class="badge">NEW</span>' : '') +
             '<span class="badge gone">ENDED</span>' +
           '</button>' +
@@ -668,7 +712,10 @@
     if (!urgent) { el.hidden = true; return; }
     el.hidden = false;
     el.className = 'urgent ' + sev + (meta && meta.kind !== 'checked' ? ' unverified' : '');
-    el.textContent = urgentText(top, live.length, meta);
+    const tag = emergencyTag(top);
+    const line = urgentText(top, live.length, meta);
+    if (tag) el.innerHTML = emergencyBadge(tag) + ' ' + WX.escapeHtml(line);
+    else el.textContent = line;
   }
 
   /* ---------- announcements ----------
@@ -1125,7 +1172,8 @@
       return lines.concat(live.map(f => {
         const p = f.properties || {};
         const exp = expiryOf(f);
-        return '! ' + (p.event || 'Alert') + ' (' + sevOf(f) + ')' +
+        const tag = emergencyTag(f);
+        return '! ' + (tag ? '[' + tag + '] ' : '') + (p.event || 'Alert') + ' (' + sevOf(f) + ')' +
           (exp ? ' until ' + WX.stampOf(new Date(exp)) : '') +
           (p.areaDesc ? '\n  ' + p.areaDesc : '');
       }));
@@ -1266,6 +1314,7 @@
   WX.test.alertPoint = alertPoint;
   WX.test.alertIntervalMins = intervalMins;
   WX.test.alertSummaryProvenance = summaryProvenance;
+  WX.test.alertEmergencyTag = emergencyTag;
   WX.test.urgentAlertText = urgentText;
   WX.test.alertPollPreference = readAlertPoll;
   WX.test.alertAnnouncementFor = announcementFor;
