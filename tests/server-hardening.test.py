@@ -39,6 +39,8 @@ EXPECTED_CONNECT_HOSTS = {
     "https://tiles.openfreemap.org",
     # Satellite freshness probes (HEAD) and tiles are both fetch()ed.
     "https://gibs.earthdata.nasa.gov",
+    # Opt-in SPC severe outlook and storm-report files are fetch()ed.
+    "https://www.spc.noaa.gov",
     # Overpass is gone (#19): town labels read the offline Census places
     # index at a same-origin path, already covered by 'self'.
 }
@@ -167,7 +169,9 @@ def main():
                 raise AssertionError("occupied port unexpectedly bound")
             browser_open.assert_not_called()
         launcher = (ROOT / "run.cmd").read_text(encoding="utf-8")
-        assert "serve.py %PORT% --open-browser" in launcher
+        # run.cmd no longer opens a browser; the user opens the address.
+        # serve.py still supports --open-browser (checked above).
+        assert "%PY_CMD% serve.py %PORT%" in launcher
         assert "timeout /t" not in launcher
         # An unescaped ")" in an echo inside a parenthesised block ends the
         # block early: "(file://)" made the "no Python" message, pause and
