@@ -185,12 +185,26 @@
     'IN','KS','KY','LA','MA','MD','ME','MI','MN','MO','MS','MT','NC','ND','NE','NH','NJ','NM','NV',
     'NY','OH','OK','OR','PA','PR','RI','SC','SD','TN','TX','UT','VA','VT','WA','WI','WV','WY']);
 
+  // Full state names, accepted after a comma ("Portland, Oregon").
+  const STATE_NAMES = {
+    'alabama':'AL','alaska':'AK','arizona':'AZ','arkansas':'AR','california':'CA','colorado':'CO',
+    'connecticut':'CT','delaware':'DE','district of columbia':'DC','florida':'FL','georgia':'GA',
+    'hawaii':'HI','idaho':'ID','illinois':'IL','indiana':'IN','iowa':'IA','kansas':'KS','kentucky':'KY',
+    'louisiana':'LA','maine':'ME','maryland':'MD','massachusetts':'MA','michigan':'MI','minnesota':'MN',
+    'mississippi':'MS','missouri':'MO','montana':'MT','nebraska':'NE','nevada':'NV','new hampshire':'NH',
+    'new jersey':'NJ','new mexico':'NM','new york':'NY','north carolina':'NC','north dakota':'ND',
+    'ohio':'OH','oklahoma':'OK','oregon':'OR','pennsylvania':'PA','puerto rico':'PR','rhode island':'RI',
+    'south carolina':'SC','south dakota':'SD','tennessee':'TN','texas':'TX','utah':'UT','vermont':'VT',
+    'virginia':'VA','washington':'WA','west virginia':'WV','wisconsin':'WI','wyoming':'WY'
+  };
+
   function parseQuery(q) {
     let city = q, state = null;
     const commaIndex = q.indexOf(',');
     if (commaIndex >= 0) {
       city = q.slice(0, commaIndex);
       state = q.slice(commaIndex + 1).trim().toUpperCase();
+      if (!STATES.has(state)) state = STATE_NAMES[normalizeName(state)] || state;
     } else {
       const words = q.trim().split(/\s+/);
       if (words.length > 1) {
@@ -224,14 +238,25 @@
     const { city, state } = parseQuery(q);
     if (!city) return [];
     const pool = state ? parsed.places.filter(p => p.usps === state) : parsed.places;
-    const exact = [];
-    const prefix = [];
+    // Rank at query time (#47): exact before prefix, then population
+    // descending (no estimate last), then file order. Keeps only the best
+    // MAX_RESULTS by insertion, so a one-letter query never sorts thousands.
+    const best = [];
+    const better = (a, b) => a.tier !== b.tier ? a.tier < b.tier
+      : (a.pop === b.pop ? false : a.pop > b.pop);
     for (const p of pool) {
-      if (p.normalized === city) exact.push(p);
-      else if (p.normalized.indexOf(city) === 0) prefix.push(p);
-      if (exact.length >= MAX_RESULTS) break;
+      let tier;
+      if (p.normalized === city) tier = 0;
+      else if (p.normalized.indexOf(city) === 0) tier = 1;
+      else continue;
+      const cand = { tier: tier, pop: typeof p.pop === 'number' ? p.pop : -1, p: p };
+      if (best.length >= MAX_RESULTS && !better(cand, best[best.length - 1])) continue;
+      let i = best.length;
+      while (i > 0 && better(cand, best[i - 1])) i--;
+      best.splice(i, 0, cand);
+      if (best.length > MAX_RESULTS) best.pop();
     }
-    const combined = exact.concat(prefix).slice(0, MAX_RESULTS);
+    const combined = best.map(c => c.p);
     return combined.map(p => ({ display_name: p.name + ', ' + p.usps, lat: p.lat, lon: p.lon }));
   }
 

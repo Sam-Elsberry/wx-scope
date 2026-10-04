@@ -121,6 +121,31 @@ function boot(options = {}) {
   const bareNorman = search.WX.gazetteer.search('Norman');
   assert(bareNorman.length >= 4, 'an ambiguous city name did not return its several states');
 
+  // #47: results rank by population, not file (state) order; exact before prefix.
+  const rank = boot({ cachedFiles: { 'gazetteer-places-2024.txt': [
+    '# US Census Bureau 2024 Gazetteer (public domain): places',
+    'Springfield\tAR\t35000\t-92000\t',
+    'Springfield\tCO\t37000\t-102000\t1300',
+    'Springfield\tFL\t30000\t-85000\t9000',
+    'Springfield\tGA\t32000\t-81000\t5000',
+    'Springfield\tID\t43000\t-112000\t400',
+    'Springfield\tIL\t39800\t-89600\t114000',
+    'Springfield\tMO\t37200\t-93300\t169000',
+    'Springfieldton\tAK\t60000\t-150000\t999999',
+    'Portland\tME\t43600\t-70200\t68000',
+    'Portland\tOR\t45500\t-122600\t650000'
+  ].join('\n') + '\n' } });
+  await rank.WX.gazetteer.loadFromCache('places');
+  const sp = rank.WX.gazetteer.search('Springfield').map(r => r.display_name);
+  assert.strictEqual(sp.slice(0, 3).join('|'), ['Springfield, MO', 'Springfield, IL', 'Springfield, FL'].join('|'),
+    'Springfield not ranked by population: ' + JSON.stringify(sp));
+  assert.strictEqual(sp.length, 5, 'result cap not applied');
+  assert(!sp.includes('Springfieldton, AK'), 'prefix match outranked exact matches');
+  const spPrefix = rank.WX.gazetteer.search('Spring').map(r => r.display_name);
+  assert.strictEqual(spPrefix[0], 'Springfieldton, AK', 'prefix search not ranked by population');
+  assert.strictEqual(rank.WX.gazetteer.search('Portland, Oregon')[0].display_name, 'Portland, OR',
+    'full state name after a comma was not accepted');
+
   // placesIn(): mapview.js's offline town-label source (#19). Synchronous,
   // filters by bounding box and population, and never fabricates a population
   // for a place the PEP program did not estimate (Norman, AR, above).
