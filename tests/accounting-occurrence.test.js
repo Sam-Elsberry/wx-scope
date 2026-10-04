@@ -309,24 +309,6 @@ function entries(list) {
   assert.strictEqual(WX.data.totalBytes - beforeGet, 46642,
     'an ordinary GET stopped being charged its Content-Length');
 
-  // #56: a request cancelled before transfer is dropped, not charged; an
-  // ordinary one still takes its fallback charge.
-  const cancelUrl = 'https://tiles.openfreemap.org/planet/8/7/7.pbf';
-  const cancelled = WX.beginTileOccurrence(cancelUrl);
-  const cancelStart = WX.data.totalBytes;
-  WX.cancelTileOccurrence(cancelled);
-  WX.cancelTileOccurrence(null);
-  assert.strictEqual(WX.data.totalBytes, cancelStart, 'cancelling charged bytes');
-  const kept = WX.beginTileOccurrence(cancelUrl);
-  WX.recordTileTraffic(cancelUrl, 0, 0, kept);
-  assert.strictEqual(WX.data.totalBytes - cancelStart, 88 * 1024, 'uncancelled request lost its fallback charge');
-  WX.cancelTileOccurrence(kept);
-  WX.recordTileTraffic(cancelUrl, 0, 0, kept);
-  assert.strictEqual(WX.data.totalBytes - cancelStart, 88 * 1024, 'cancel after charge changed the total');
-  const mv = fs.readFileSync(path.join(__dirname, '..', 'js', 'mapview.js'), 'utf8');
-  assert(/WX\.cancelTileOccurrence\(occurrenceId\)/.test(mv) && /basemapGeneration\+\+/.test(mv),
-    'mapview no longer skips the fallback for aborted basemap requests');
-
   console.log('PASS same-origin API attribution, tile occurrence accounting, metered measurement probes, ' +
     'and bodiless HEAD charging');
 })().catch(err => {

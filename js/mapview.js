@@ -352,13 +352,7 @@
       for (const id of owned.layers) {
         try { if (glMap.getLayer(id)) glMap.removeLayer(id); } catch (e) { /* already gone */ }
       }
-      try {
-        if (glMap.getSource(BASEMAP_SOURCE)) {
-          glMap.removeSource(BASEMAP_SOURCE);
-          basemapGeneration++;
-          basemapRemovedAt = Date.now();
-        }
-      } catch (e) { /* gone */ }
+      try { if (glMap.getSource(BASEMAP_SOURCE)) glMap.removeSource(BASEMAP_SOURCE); } catch (e) { /* gone */ }
     });
   }
 
@@ -385,33 +379,14 @@
     });
   }
 
-  const BASEMAP_ABORT_WINDOW_MS = 1000;
-  let basemapGeneration = 0;   // bumped each time the basemap source is removed
-  let basemapRemovedAt = 0;    // Date.now() of the latest removal
-
   function basemapRequest(url) {
     if (/^https:\/\/tiles\.openfreemap\.org\//.test(url)) {
       // Give real worker timing five seconds to win, then use the cautious
       // estimate. The id belongs to this exact request, so a slow timing report
       // can settle it later without charging twice, while a rapid second
       // request receives its own charge.
-      //
-      // Every view change removes the source, and MapLibre aborts whatever was
-      // still loading. A request whose source was removed within
-      // BASEMAP_ABORT_WINDOW_MS of starting, and that has produced no timing,
-      // is taken as cancelled before transfer and not charged. Later removals,
-      // and any request that reported timing, are charged as before.
       const occurrenceId = WX.beginTileOccurrence(url);
-      const startedAt = Date.now();
-      const generation = basemapGeneration;
-      setTimeout(() => {
-        if (basemapRemovedAt > 0 && basemapGeneration !== generation &&
-            basemapRemovedAt - startedAt <= BASEMAP_ABORT_WINDOW_MS) {
-          WX.cancelTileOccurrence(occurrenceId);
-          return;
-        }
-        WX.recordTileTraffic(url, 0, 0, occurrenceId);
-      }, 5000);
+      setTimeout(() => WX.recordTileTraffic(url, 0, 0, occurrenceId), 5000);
     }
     return { url: url };
   }
@@ -420,10 +395,11 @@
      both because its tiles no longer describe what is on screen, and because a
      stale basemap under moved radar is the same class of lie as a stale radar
      frame. A cheap view is bought back immediately and silently; an expensive
-     one waits behind a priced button. Rebuilding re-requests every tile, and a
-     browser-cache hit on an opaque cross-origin tile still looks like a
-     re-download, so the meter charges it (never undercount). Only requests
-     this removal aborted within a second of starting skip the charge (#56). */
+     one waits behind a priced button. Rebuilding re-requests every visible
+     tile, and the basemap's worker fetches expose no transfer size, so each
+     request is charged the per-zoom estimate after 5 s unless timing proves
+     otherwise, including browser-cache hits and requests a later gesture
+     aborted. That overcounts (#56) but never undercounts. */
   function reconcileBasemap(opts) {
     if (!map) return;
     const forced = !!(opts && opts.forced);
