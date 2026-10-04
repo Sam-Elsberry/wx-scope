@@ -2519,6 +2519,9 @@
     // take a newer load generation and could undo the user's selection with
     // the previously active site.
     if (siteTransition) return true;
+    // Likewise a product switch / tile-size reload / manual refresh in flight
+    // owns the current generation; a poll must not steal it (#54).
+    if (switchBusy != null || refreshBusy != null) return true;
     const gen = newGen();
     // A poll resolving after the radar was unloaded, or after a product switch,
     // must touch nothing at all.
