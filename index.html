@@ -452,6 +452,17 @@
               </label>
               <p class="note" id="radarSaverNote" role="status" aria-live="polite" aria-atomic="true"></p>
 
+              <label class="check">
+                <input type="checkbox" id="siteHistoryToggle">
+                <span>Keep earlier single-site scans to step back through</span>
+              </label>
+              <div class="row" id="siteHistRow" hidden>
+                <button class="btn xs" id="siteHistPrevBtn" title="Earlier kept scan" aria-label="Earlier kept scan">&larr;</button>
+                <span class="note grow" id="siteHistLabel" role="status"></span>
+                <button class="btn xs" id="siteHistNextBtn" title="Later kept scan" aria-label="Later kept scan">&rarr;</button>
+                <button class="btn xs" id="siteHistLiveBtn" title="Back to the latest scan">Live</button>
+              </div>
+
               <div class="row">
                 <label class="row-k wide" for="opacityRange">opacity</label>
                 <input type="range" id="opacityRange" min="20" max="100" step="5" value="65"

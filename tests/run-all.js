@@ -130,6 +130,7 @@ function main() {
     ['radar-core-regressions.test.js', 'Radar/core ownership regression test failed'],
     ['radar-lifecycle.test.js', 'Radar lifecycle/tile-health regression test failed'],
     ['radar-data-saver.test.js', 'Radar data-saver tile-size regression test failed'],
+    ['radar-site-history.test.js', 'Radar kept single-site scans regression test failed'],
     ['satellite.test.js', 'Satellite/solar regression test failed'],
     ['audit-2026-09-05.probe.js', 'I-series/conditions state-ownership/GOES overlay regression test failed'],
   ];

@@ -176,6 +176,16 @@ cached frames would mean 13 frames of traffic per pan. `map:viewchange` fires
 before the move and drops every cached layer but the visible one. Do not
 "optimise" this away.
 
+**Kept single-site scans follow the same rule, harder.** With "Keep earlier
+single-site scans" on, `applySiteFrame()` keeps the outgoing verified layer
+(`keepSiteScan()`) at zero opacity and **held** (`holdTiles()`), because IEM's
+tile URL always serves the *current* scan (§6): a kept layer that fetched again
+would draw a newer scan under the older scan's label. `map:viewchange` drops
+every kept scan, and while one is on screen `check()` does nothing, so a poll
+never replaces the scan the user chose to look at. `activeLayer()` and
+`shownEpoch()` name the kept scan while it is viewed, so every age surface
+describes the picture on screen (`… back`, never `… old`).
+
 **Changing the composite tile size drops them all, including the visible one.**
 A frame layer is built against one size's URL template and Leaflet will not
 rewrite it, so a retained frame would keep buying 512px tiles on the next pan
