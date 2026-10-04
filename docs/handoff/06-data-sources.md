@@ -184,6 +184,42 @@ Every one of these cost real debugging time. None is obvious from the docs.
 - `/points` carries `timeZone`. It is the only free source of the location's
   zone, and it arrives in a response the app was already paying for.
 
+**Storm Prediction Center (`www.spc.noaa.gov`, `js/spc.js`)**
+- Two static national files, each fetched once per button press through
+  `WX.trackedFetch`, charged to the `spc` source (`core.js` `SOURCES`), never
+  polled: `products/outlook/dayNotlk_cat.nolyr.geojson` (N = 1–3, the
+  categorical outlook, ~10 KB) and `climo/reports/today.csv` (preliminary
+  reports since 12Z; 3.8–139 KB measured across ten days, so the button quotes
+  `~5–140 KB`). Both sizes are the owner's measurements; re-measure before
+  changing the quotes.
+- The outlook is a `FeatureCollection` whose features carry `LABEL`
+  (`TSTM`/`MRGL`/`SLGT`/`ENH`/`MDT`/`HIGH`), `LABEL2`, `fill`/`stroke` hex
+  colours, and `VALID`/`EXPIRE`/`ISSUE` as `YYYYMMDDHHmm` UTC (newer files add
+  `*_ISO` twins, preferred when present). `fill`/`stroke` are used only if they
+  are plain `#rgb`/`#rrggbb`; anything else falls back to SPC's published
+  colour for that label. A day with no thunder forecast is a valid answer with
+  no drawable geometry, not a failure.
+- `today.csv` is three CSV tables stacked in one file, each with its own header
+  line: `Time,F_Scale,…` (tornado), `Time,Speed,…` (wind, mph or `UNK`),
+  `Time,Size,…` (hail, hundredths of an inch). Columns are
+  `Time,mag,Location,County,State,Lat,Lon,Comments`; `Time` is `HHMM` UTC.
+  Comments are free text and are usually **unquoted even when they contain
+  commas**, so everything after the seventh column is rejoined as the comment.
+  Rows with a missing/out-of-range coordinate or a non-clock time are skipped,
+  not guessed.
+- **CORS not verified from the cloud sandbox** (2026-10-04: the agent proxy
+  refused `www.spc.noaa.gov`). The app fetches SPC directly, the same pattern
+  as api.weather.gov. If SPC does not send `Access-Control-Allow-Origin`, the
+  browser rejects the fetch with a `TypeError`, which the panel reports as
+  "Download failed (offline, or SPC refused the request)" — indistinguishable
+  from offline to a page. Check in a real browser (DevTools → Network) on the
+  laptop; if it is refused, the fix is a `serve.py` pass-through like the IEM
+  route, not a CSP change.
+- SPC sends no clock the browser can read (`Date` is not CORS-safelisted), and
+  neither file needs one: the outlook carries its own issue/valid/expiry times,
+  and the status line shows those plus the local download time rather than an
+  age.
+
 **Clocks, across every feed**
 - `Date` is **not** CORS-safelisted. RainViewer, IEM and api.weather.gov may send
   it on the wire while `res.headers.get('date')` returns `null` in a browser

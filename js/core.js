@@ -237,6 +237,8 @@ window.WX = window.WX || {};
     { key: 'iem', label: 'IEM', match: /mesonet\.agron\.iastate\.edu/, tile: 6 * 1024, measurable: false },
     { key: 'openfreemap', label: 'basemap', match: /tiles\.openfreemap\.org/, tile: 88 * 1024, measurable: false },
     { key: 'nws', label: 'NWS', match: /api\.weather\.gov/ },
+    // The opt-in SPC outlook and storm-report files (js/spc.js).
+    { key: 'spc', label: 'SPC', match: /^https:\/\/www\.spc\.noaa\.gov\// },
     { key: 'nominatim', label: 'Nominatim', match: /nominatim/ },
     // Overpass itself is gone (#19: town labels now read the offline
     // gazetteer places index instead). The entry stays so any 'overpass' key

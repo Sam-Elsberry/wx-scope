@@ -39,6 +39,7 @@ const SHELL = [
   'js/conditions.js',
   'js/alerts.js',
   'js/mapview.js',
+  'js/spc.js',
   'js/viewspend.js',
   'js/radar.js',
   'js/goes.js',

@@ -39,6 +39,8 @@ EXPECTED_CONNECT_HOSTS = {
     "https://tiles.openfreemap.org",
     # Satellite freshness probes (HEAD) and tiles are both fetch()ed.
     "https://gibs.earthdata.nasa.gov",
+    # The opt-in SPC outlook and storm-report files (js/spc.js).
+    "https://www.spc.noaa.gov",
     # Overpass is gone (#19): town labels read the offline Census places
     # index at a same-origin path, already covered by 'self'.
 }

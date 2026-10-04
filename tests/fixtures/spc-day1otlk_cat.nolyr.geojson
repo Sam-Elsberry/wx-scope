@@ -1,0 +1,6 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[[[[-100.0,33.0],[-94.0,33.0],[-94.0,38.0],[-100.0,38.0],[-100.0,33.0]]]]},"properties":{"DN":2,"VALID":"202610041200","EXPIRE":"202610051200","ISSUE":"202610041630","VALID_ISO":"2026-10-04T12:00:00+00:00","EXPIRE_ISO":"2026-10-05T12:00:00+00:00","ISSUE_ISO":"2026-10-04T16:30:00+00:00","FORECASTER":"Test","LABEL":"TSTM","LABEL2":"General Thunderstorms Risk","stroke":"#55BB55","fill":"#C1E9C1"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-99.0,34.0],[-95.0,34.0],[-95.0,37.0],[-99.0,37.0],[-99.0,34.0]]]},"properties":{"DN":3,"VALID":"202610041200","EXPIRE":"202610051200","ISSUE":"202610041630","LABEL":"MRGL","LABEL2":"Marginal Risk","stroke":"#005500","fill":"#66A366"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-98.0,35.0],[-96.0,35.0],[-96.0,36.0],["bad",36.0],[-98.0,36.0],[-98.0,35.0]]]},"properties":{"DN":4,"VALID":"202610041200","EXPIRE":"202610051200","ISSUE":"202610041630","LABEL":"SLGT","LABEL2":"Slight Risk","stroke":"url(javascript:alert(1))","fill":"red; background:url(x)"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-97.5,35.2],[-97.0,35.2]]]},"properties":{"DN":5,"LABEL":"ENH","LABEL2":"Enhanced Risk","stroke":"#FF6600","fill":"#FFA366"}}
+]}
