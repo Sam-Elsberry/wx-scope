@@ -5,95 +5,99 @@
    sheets, no modes — because on a desk there is room for it, and hunting
    through drawers during severe weather is the wrong kind of interface.
 
-   Three decisions run through everything below, and they are the ones to
-   preserve if this is ever restyled again.
+   The look is an amber phosphor terminal: warm black glass, amber type in
+   three brightness steps, faint scanlines on the chrome (never on the map,
+   where they would sit on top of the radar), and a soft glow on headings and
+   live readings only — glow on body text blurs it. Three decisions run through
+   everything below, and they are the ones to preserve if this is ever
+   restyled again.
 
-   1. THE ACCENT IS COOL AND THE WARNINGS ARE WARM. This interface used amber
-      for its chrome — every border, label, button and heading — while also
-      needing yellow, orange and red to mean Moderate, Severe and Extreme. The
-      warnings had nowhere to stand out *from*. Chrome is now blue-grey with a
-      single sky-blue accent, and the entire warm half of the palette is
-      reserved for severity and staleness. Nothing decorative may use red,
-      orange or amber; when it does, a tornado warning stops being the loudest
-      thing on screen.
+   1. AMBER NEVER FILLS; A FILL MEANS A WARNING. The chrome is amber, and
+      yellow, orange and red still have to mean Moderate, Severe and Extreme.
+      An earlier amber theme lost that: warnings had nothing to stand out
+      *from*. Hue alone cannot separate them here, so treatment does. Chrome is
+      outlines, faint washes and type; it never draws a solid amber block.
+      Severe and Extreme are drawn the way old terminals shouted — inverse
+      video, a solid block of the severity colour with dark text — on the map
+      banner, the alert card and the ALERTS header. Every severity also keeps
+      its name in text, so none of this rests on colour alone. The severity
+      tokens are kept off the amber axis (red is red, orange leans red, yellow
+      leans lemon) and a selftest refuses chrome tokens equal to them.
 
-   2. MONOSPACE IS FOR DATA, NOT FOR PROSE. Everything used to be monospace at
-      9-11px, including the explanatory notes that are most of the point of
-      this app — what a layer is, what a check will cost, why a picture is
-      being refused. Those are now sans at a readable size. Monospace is kept
-      for what genuinely needs it: clock times, byte counts, coordinates,
-      temperatures, table figures — values compared down a column or updated in
-      place, where tabular figures stop the layout twitching on every tick.
+   2. MONOSPACE FOR THE MACHINE, SANS FOR THE EXPLANATIONS. The chrome —
+      labels, buttons, readings, inputs — is set in monospace, which is most
+      of the terminal feel. The explanatory notes are not: what a layer is,
+      what a check will cost, why a picture is being refused, and the alert
+      text itself stay in sans at a readable size. The app once set those in
+      9-11px monospace in dim amber and nobody could read them; that is the
+      failure this rule exists to prevent. Numbers compared down a column or
+      updated in place keep tabular figures.
 
    3. HIERARCHY BY WEIGHT, NOT BY COLOUR ALONE. ALERTS carries life-safety
-      information and DATA carries a byte counter, and they used to look
-      identical. Panels now have deliberately different presence, and an active
-      Severe-or-worse warning changes the ALERTS header itself. */
+      information and DATA carries a byte counter. Panels have deliberately
+      different presence, and an active Severe-or-worse warning changes the
+      ALERTS header itself. */
 
 :root{
   /* ---------- surfaces ----------
-     Cool neutral ink rather than the old olive-black, so the warm severity
-     colours read as signal against it instead of as more of the same. */
-  --bg:#080a0f;
-  --surface:#0f131b;
-  --surface-2:#131822;
-  --raised:#1b2130;
-  --raised-hi:#232a3b;
-  --line:#252c3b;
-  --line-soft:#1a202b;
+     Warm black glass, a few steps apart so panels still separate. */
+  --bg:#0b0703;
+  --surface:#120c05;
+  --surface-2:#181008;
+  --raised:#21170b;
+  --raised-hi:#2c1f0e;
+  --line:#4a3414;
+  --line-soft:#2b1e0c;
 
   /* ---------- text ----------
-     Three steps, all of which clear comfortable contrast on --surface. The old
-     body text sat at #c18417 on #12160f, which is where the notes nobody could
-     read were coming from. */
-  --text:#e7eaf1;
-  --text-2:#a6aec0;
-  /* Measured, not eyeballed. The explanatory notes are the app's own voice and
-     they use this step; at #727b8d they landed on 4.37:1 against --surface,
-     which is under AA for body text by just enough to matter on the sentences
-     that explain why a picture is being refused. 5.5:1 clears it and still
-     leaves three visibly distinct steps (16.4 / 8.4 / 5.5). */
-  --text-3:#838ca0;
+     Phosphor at three intensities, all measured against every surface they
+     land on (tests/css-contrast.test.js): --text 13.6:1, --text-2 9.8:1,
+     --text-3 6.8:1 on --surface; --text-3 still 6.2:1 on --raised. */
+  --text:#ffd27a;
+  --text-2:#f2aa3a;
+  --text-3:#c98d34;
 
-  /* Expired alerts and forecast periods stay readable. They used to be dimmed
-     with element-level `opacity`, which dims the text along with the border and
-     the background: the alert name landed on 2.23:1 and the counties on 2.91:1,
-     both far under AA. De-emphasis is a colour step now, measured like the rest:
-     4.88:1 on --surface, 4.67:1 on --surface-2. The dimming that remains is
-     decorative only (border, background). tests/css-contrast.test.js holds the
-     line. */
-  --text-expired:#7a8396;
+  /* Expired alerts and forecast periods stay readable: de-emphasis is a
+     colour step, never element `opacity` (that once put alert names at
+     2.23:1). 5.2:1 on --surface, 5.0:1 on --surface-2. */
+  --text-expired:#ad7a2e;
 
   /* ---------- accent ----------
-     One cool accent, for interactive state and for the app's own voice.
-     Deliberately far from every severity colour. */
-  --accent:#4cc2ff;
-  --accent-2:#7dd6ff;
-  --accent-dim:#2a7ea6;
-  --accent-wash:rgba(76,194,255,.13);
-  --accent-line:rgba(76,194,255,.34);
+     The phosphor itself. Used for outlines, washes, type and focus — never as
+     a solid fill (rule 1). */
+  --accent:#ffb000;
+  --accent-2:#ffc94d;
+  --accent-dim:#a06c00;
+  --accent-wash:rgba(255,176,0,.11);
+  --accent-line:rgba(255,176,0,.45);
+  --glow:0 0 6px rgba(255,176,0,.45);
 
   /* ---------- meaning ----------
-     Reserved. Chrome never borrows from these. */
-  --red:#ff5f56;
-  --orange:#ff9f43;
-  --yellow:#ffd93d;
+     Reserved. Chrome never borrows from these. Dark text on each as a fill:
+     red 5.9:1, orange 7.5:1, yellow 15:1. */
+  --red:#ff4b3e;
+  --orange:#ff7a1a;
+  --yellow:#ffe45c;
   /* Emergency tag badge: white on deep red, 7.0:1 (tests/css-contrast.test.js). */
   --emerg-bg:#b3131a;
   --emerg-fg:#ffffff;
-  --green:#48d597;
-  --blue:#5aa9ff;
-  --red-wash:rgba(255,95,86,.13);
-  --orange-wash:rgba(255,159,67,.12);
+  --green:#8fdc5e;
+  --blue:#6fb8ff;
+  --red-wash:rgba(255,75,62,.14);
+  --orange-wash:rgba(255,122,26,.13);
 
-  --mono:'JetBrains Mono','SF Mono','Cascadia Mono','Consolas','Liberation Mono',monospace;
+  --mono:'JetBrains Mono','IBM Plex Mono','Cascadia Mono','SF Mono','Consolas','Liberation Mono',monospace;
   --sans:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue',sans-serif;
 
-  --r-card:7px;
-  --r-ctl:5px;
+  /* Scanlines for chrome surfaces: a background layer, so they sit behind the
+     type instead of across it. */
+  --scan:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);
+
+  --r-card:3px;
+  --r-ctl:2px;
   --r-pill:999px;
-  --shadow:0 8px 24px rgba(0,0,0,.45);
-  --shadow-sm:0 2px 8px rgba(0,0,0,.35);
+  --shadow:0 8px 24px rgba(0,0,0,.55);
+  --shadow-sm:0 2px 8px rgba(0,0,0,.45);
 
   --title-h:46px;
   --timeline-h:50px;
@@ -106,7 +110,7 @@
 html,body{
   margin:0;padding:0;height:100%;
   background:var(--bg);color:var(--text);
-  font-family:var(--sans);font-size:13px;line-height:1.5;
+  font-family:var(--mono);font-size:13px;line-height:1.5;
   -webkit-font-smoothing:antialiased;
 }
 body{
@@ -147,6 +151,14 @@ a:hover{color:var(--accent-2);}
   font-family:var(--mono);font-variant-numeric:tabular-nums;
 }
 
+/* Phosphor glow on headings and live readings only (rule 1 header note). */
+.brand,.panel-name,.readout b,.cond-temp,.hourly-deg,.tl-time,.budget-remaining,.layers-menu-head b{text-shadow:var(--glow);}
+
+/* Prose stays sans (rule 2). */
+.note,.hint,.alert-desc,.alert-where,.alert-detail,.empty-copy,.empty-note,.info-tip,.legend-note,
+.layer-sub,.layer-about,.map-surface-notice > span,.cond-rows,.fc-what,.result span,.tl-caption,
+.sidebar-foot,.watch-alert,.hourly-detail,.toast{font-family:var(--sans);}
+
 kbd{
   display:inline-block;padding:1px 5px;min-width:18px;text-align:center;
   border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;
@@ -167,10 +179,10 @@ kbd{
   display:flex;align-items:center;gap:14px;
   padding:0 14px;
   border-bottom:1px solid var(--line);
-  background:var(--surface);
+  background:var(--scan),var(--surface);
   user-select:none;
 }
-.brand{font-size:12.5px;font-weight:700;letter-spacing:.18em;color:var(--text);}
+.brand{font-size:13px;font-weight:700;letter-spacing:.22em;color:var(--accent);}
 .coords{font-size:12px;color:var(--text-2);}
 .spacer{flex:1;}
 .sep{width:1px;height:20px;background:var(--line);flex:none;}
@@ -191,10 +203,10 @@ kbd{
 
 .dot{
   width:8px;height:8px;border-radius:50%;flex:none;
-  background:var(--green);box-shadow:0 0 0 3px rgba(72,213,151,.16);
+  background:var(--green);box-shadow:0 0 0 3px rgba(143,220,94,.16);
 }
-.dot.warn{background:var(--yellow);box-shadow:0 0 0 3px rgba(255,217,61,.16);}
-.dot.bad{background:var(--red);box-shadow:0 0 0 3px rgba(255,95,86,.18);}
+.dot.warn{background:var(--yellow);box-shadow:0 0 0 3px rgba(255,228,92,.16);}
+.dot.bad{background:var(--red);box-shadow:0 0 0 3px rgba(255,75,62,.18);}
 
 /* The age of the picture on screen, kept where the eye lands. A radar frame
    with no age on it is how people conclude the storm has passed. */
@@ -210,7 +222,8 @@ body.no-sidebar .sidebar{display:none;}
   width:var(--sidebar-w);flex:none;
   display:flex;flex-direction:column;
   border-right:1px solid var(--line);
-  background:var(--surface);
+  background:var(--scan),var(--surface);
+  background-attachment:local;
   overflow-y:auto;overflow-x:hidden;
   scrollbar-width:thin;scrollbar-color:var(--line) transparent;
 }
@@ -260,14 +273,19 @@ body.no-sidebar .sidebar{display:none;}
    which is the one moment this interface has to be right. Names scoped to
    what they describe, and a selftest case now asserts the panel stays in
    normal flow. */
-#panelAlerts.has-extreme > summary{background:var(--red-wash);box-shadow:inset 3px 0 0 var(--red);}
-#panelAlerts.has-extreme > summary .panel-name{color:var(--red);}
-#panelAlerts.has-severe > summary{background:var(--orange-wash);box-shadow:inset 3px 0 0 var(--orange);}
-#panelAlerts.has-severe > summary .panel-name{color:var(--orange);}
+/* Inverse video: the one place a solid block appears in chrome is a warning. */
+#panelAlerts.has-extreme > summary{background:var(--red);}
+#panelAlerts.has-severe > summary{background:var(--orange);}
+#panelAlerts.has-extreme > summary .panel-name,
+#panelAlerts.has-severe > summary .panel-name{color:var(--bg);text-shadow:none;}
+#panelAlerts.has-extreme > summary::before,
+#panelAlerts.has-severe > summary::before{border-left-color:var(--bg);}
+#panelAlerts.has-extreme > summary .count,
+#panelAlerts.has-severe > summary .count{background:var(--bg);color:var(--text);}
 
 .count{
   min-width:19px;padding:0 6px;border-radius:var(--r-pill);
-  background:var(--red);color:#12060a;
+  background:var(--red);color:var(--bg);
   font-family:var(--mono);font-size:10.5px;font-weight:700;
   line-height:18px;text-align:center;
 }
@@ -303,10 +321,11 @@ body.no-sidebar .sidebar{display:none;}
 .btn:hover{background:var(--raised-hi);border-color:var(--accent-line);color:var(--accent-2);}
 .btn.xs{height:27px;padding:0 10px;font-size:11.5px;}
 .btn.primary{
-  height:38px;padding:0 22px;font-size:13.5px;font-weight:600;
-  background:var(--accent);border-color:var(--accent);color:#04121b;
+  height:38px;padding:0 22px;font-size:13.5px;font-weight:700;letter-spacing:.04em;
+  background:var(--accent-wash);border:1px solid var(--accent);color:var(--accent-2);
+  box-shadow:var(--glow),inset 0 0 8px rgba(255,176,0,.12);text-shadow:var(--glow);
 }
-.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2);color:#04121b;}
+.btn.primary:hover{background:rgba(255,176,0,.2);border-color:var(--accent-2);color:var(--text);}
 .btn:disabled{
   opacity:.42;cursor:default;background:var(--raised);
   border-color:var(--line);color:var(--text-3);
@@ -357,8 +376,8 @@ body.no-sidebar .sidebar{display:none;}
 .layers-menu-button{
   width:88px;height:52px;padding:0 10px;
   display:flex;align-items:center;justify-content:center;gap:8px;
-  border:1px solid var(--line);border-radius:9px;
-  background:rgba(15,19,27,.93);color:var(--text-2);
+  border:1px solid var(--line);border-radius:var(--r-card);
+  background:rgba(18,12,5,.93);color:var(--text-2);
   box-shadow:var(--shadow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   font-size:12px;font-weight:650;
   transition:background .12s,border-color .12s,color .12s;
@@ -373,7 +392,7 @@ body.no-sidebar .sidebar{display:none;}
   position:fixed;left:calc(var(--sidebar-w) + 14px);bottom:calc(var(--timeline-h) + 76px);
   width:min(344px,calc(100vw - var(--sidebar-w) - 28px));max-height:min(600px,calc(100vh - var(--title-h) - var(--timeline-h) - 90px));
   display:flex;flex-direction:column;overflow:hidden;
-  background:rgba(15,19,27,.97);border:1px solid var(--line);border-radius:11px;
+  background:rgba(18,12,5,.97);border:1px solid var(--line);border-radius:var(--r-card);
   box-shadow:0 16px 45px rgba(0,0,0,.45);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
 }
@@ -428,7 +447,7 @@ body.no-sidebar .layers-menu{left:14px;width:min(344px,calc(100vw - 28px));}
 
 .layer-more{
   margin-top:8px;border:1px solid var(--line-soft);border-radius:var(--r-ctl);
-  background:rgba(19,24,34,.45);
+  background:rgba(24,16,8,.45);
 }
 .layer-more > summary{
   position:relative;padding:9px 30px 9px 11px;cursor:pointer;list-style:none;
@@ -453,8 +472,8 @@ body.no-sidebar .layers-menu{left:14px;width:min(344px,calc(100vw - 28px));}
   transition:background .12s,color .12s;
 }
 .seg button:hover{color:var(--text);background:var(--raised);}
-.seg button.active{background:var(--accent);color:#04121b;}
-.seg button.active:hover{background:var(--accent-2);color:#04121b;}
+.seg button.active{background:var(--accent-wash);color:var(--accent-2);box-shadow:inset 0 0 0 1px var(--accent);text-shadow:var(--glow);}
+.seg button.active:hover{background:rgba(255,176,0,.2);color:var(--text);}
 
 .row{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
 .row-k{flex:none;width:34px;}
@@ -491,7 +510,7 @@ body.no-sidebar .layers-menu{left:14px;width:min(344px,calc(100vw - 28px));}
 
 input[type=text],input[type=search]{
   flex:1;min-width:0;height:32px;padding:0 10px;
-  font-family:var(--sans);font-size:12.5px;
+  font-family:var(--mono);font-size:12.5px;
   background:var(--surface-2);color:var(--text);
   border:1px solid var(--line);border-radius:var(--r-ctl);
   transition:border-color .12s,background .12s;
@@ -505,18 +524,18 @@ input[type=text]:disabled,input[type=search]:disabled{opacity:.45;cursor:default
 
 .wx-select{
   height:32px;padding:0 28px 0 10px;
-  font-family:var(--sans);font-size:12.5px;
+  font-family:var(--mono);font-size:12.5px;
   background-color:var(--surface-2);color:var(--text);
   border:1px solid var(--line);border-radius:var(--r-ctl);
   appearance:none;-webkit-appearance:none;
-  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23727b8d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23c98d34' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 8px center;background-size:12px;
   transition:border-color .12s;
 }
 .wx-select:hover{border-color:var(--raised-hi);}
 .wx-select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-wash);}
 .wx-select.xs{height:28px;font-size:11.5px;padding:0 24px 0 8px;background-position:right 6px center;}
-.wx-select option{background:#131822;color:#e7eaf1;}
+.wx-select option{background:var(--surface-2);color:var(--text);}
 
 /* ---------- switches ----------
    These are the app's consent controls: nearly every one decides whether
@@ -609,10 +628,10 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .pin-hint{
   position:absolute;top:0;left:0;right:0;z-index:620;
   padding:9px 14px;text-align:center;
-  background:var(--accent);color:#04121b;
+  background:rgba(18,12,5,.95);color:var(--accent-2);
+  border-bottom:1px solid var(--accent);
   font-size:12.5px;font-weight:600;
 }
-.pin-hint kbd{background:rgba(0,0,0,.2);border-color:rgba(0,0,0,.28);color:#04121b;}
 
 /* ---------- conditions ---------- */
 .cond-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:4px;}
@@ -671,7 +690,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .legend{
   position:absolute;left:14px;bottom:76px;z-index:600;
   width:214px;padding:11px 12px;
-  background:rgba(15,19,27,.93);
+  background:rgba(18,12,5,.93);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   border:1px solid var(--line);border-radius:var(--r-card);
   box-shadow:var(--shadow);transition:opacity .12s,visibility .12s;
@@ -701,8 +720,11 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 }
 .alert-head:hover{background:rgba(255,255,255,.035);}
 .alert-name{flex:1;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--text);}
-.alert.Extreme .alert-name{color:var(--red);}
-.alert.Severe .alert-name{color:var(--orange);}
+.alert.Extreme:not(.expired) .alert-head{background:var(--red);}
+.alert.Severe:not(.expired) .alert-head{background:var(--orange);}
+.alert.Extreme:not(.expired) .alert-name,.alert.Extreme:not(.expired) .alert-chev,
+.alert.Severe:not(.expired) .alert-name,.alert.Severe:not(.expired) .alert-chev{color:var(--bg);}
+.alert.Extreme:not(.expired) .alert-head:hover,.alert.Severe:not(.expired) .alert-head:hover{filter:brightness(1.1);}
 .alert.Moderate .alert-name{color:var(--yellow);}
 .alert-chev{flex:none;font-size:10px;color:var(--text-3);transition:transform .15s ease;}
 .alert.open .alert-chev{transform:rotate(90deg);}
@@ -723,7 +745,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 }
 .alert.open .alert-desc{display:block;}
 .badge{
-  padding:2px 6px;border-radius:3px;background:var(--accent);color:#04121b;
+  padding:1px 5px;border-radius:var(--r-ctl);border:1px solid var(--accent);color:var(--accent-2);
   font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
 }
 .stale-note{color:var(--yellow);}
@@ -805,25 +827,25 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .provider-attribution{
   position:absolute;right:10px;bottom:10px;z-index:650;max-width:calc(100% - 126px);
   padding:5px 9px;
-  background:rgba(8,10,15,.86);
+  background:rgba(11,7,3,.86);
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   border:1px solid var(--line-soft);border-radius:var(--r-ctl);
   color:var(--text-3);font-size:10.5px;line-height:1.45;text-align:right;
 }
 .provider-attribution a{color:var(--text-2);text-decoration:none;}
 .provider-attribution a:hover{color:var(--accent);}
-#map{background:#080a0f;font-family:var(--sans);}
+#map{background:var(--bg);font-family:var(--sans);}
 #map .maplibregl-canvas-container{cursor:crosshair;}
 #map .maplibregl-canvas-container:active{cursor:grabbing;}
 /* Intentional no-basemap state: a faint zero-network grid plus a persistent
    explanation keeps a refused multi-megabyte view from looking like a dead
    black renderer. The class is removed as soon as the basemap is present. */
 #map.basemap-paused{
-  background-color:#0b0f16;
+  background-color:var(--bg);
   background-image:
-    radial-gradient(circle at 50% 42%,rgba(90,169,255,.08),transparent 38%),
-    linear-gradient(rgba(90,169,255,.045) 1px,transparent 1px),
-    linear-gradient(90deg,rgba(90,169,255,.045) 1px,transparent 1px);
+    radial-gradient(circle at 50% 42%,rgba(255,176,0,.08),transparent 38%),
+    linear-gradient(rgba(255,176,0,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,176,0,.045) 1px,transparent 1px);
   background-size:auto,64px 64px,64px 64px;
 }
 .wx-marker{pointer-events:none;}
@@ -832,13 +854,13 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
    the radar-site dot; labels restyle it below. */
 .wx-tooltip{
   position:absolute;z-index:650;white-space:nowrap;pointer-events:none;
-  background:rgba(15,19,27,.94);border:1px solid var(--line);border-radius:var(--r-ctl);
+  background:rgba(18,12,5,.94);border:1px solid var(--line);border-radius:var(--r-ctl);
   box-shadow:var(--shadow-sm);color:var(--text);font-family:var(--sans);font-size:11.5px;
   padding:4px 8px;
 }
 .wx-tooltip.town-label{
   background:transparent;border:none;box-shadow:none;padding:0 0 0 5px;
-  color:#e7eaf1;font-family:var(--sans);font-size:11px;font-weight:500;
+  color:var(--text);font-family:var(--sans);font-size:11px;font-weight:500;
   text-shadow:0 0 4px #000,0 0 4px #000,0 1px 2px #000;
 }
 
@@ -851,8 +873,8 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
   border-bottom:1px solid;
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
 }
-.urgent.Extreme{background:rgba(255,95,86,.2);border-color:var(--red);color:#ffb3ae;}
-.urgent.Severe{background:rgba(255,159,67,.18);border-color:var(--orange);color:#ffd0a0;}
+.urgent.Extreme{background:var(--red);border-color:var(--bg);color:var(--bg);}
+.urgent.Severe{background:var(--orange);border-color:var(--bg);color:var(--bg);}
 .urgent.unverified{
   background-image:repeating-linear-gradient(135deg,transparent 0,transparent 8px,rgba(255,255,255,.05) 8px,rgba(255,255,255,.05) 13px);
   filter:saturate(.6);
@@ -873,7 +895,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .map-surface-notice{
   padding:9px 11px;
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;
-  background:rgba(15,19,27,.94);border:1px solid var(--accent-line);border-radius:var(--r-ctl);
+  background:rgba(18,12,5,.94);border:1px solid var(--accent-line);border-radius:var(--r-ctl);
   box-shadow:var(--shadow-sm);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   pointer-events:none;
 }
@@ -913,8 +935,8 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 .mapctl{
   position:absolute;top:14px;right:14px;z-index:600;
   display:flex;flex-direction:column;gap:5px;
-  padding:5px;border-radius:9px;
-  background:rgba(15,19,27,.88);
+  padding:5px;border-radius:var(--r-card);
+  background:rgba(18,12,5,.88);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   border:1px solid var(--line);box-shadow:var(--shadow-sm);
 }
@@ -926,7 +948,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
   display:flex;align-items:center;gap:12px;
   padding:0 14px;
   border-top:1px solid var(--line);
-  background:var(--surface);
+  background:var(--scan),var(--surface);
 }
 .tl-scrub{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:0;}
 
@@ -971,7 +993,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
   background:var(--raised);border:1px solid var(--line);
   font-size:11px;color:var(--text-3);white-space:nowrap;
 }
-.tl-cost.cached{color:var(--green);border-color:rgba(72,213,151,.3);background:rgba(72,213,151,.1);}
+.tl-cost.cached{color:var(--green);border-color:rgba(143,220,94,.3);background:rgba(143,220,94,.1);}
 .tl-caption{
   flex:none;max-width:44%;
   font-size:12px;color:var(--text-3);
@@ -980,13 +1002,13 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 
 /* ---------- dialog ---------- */
 .dialog{
-  border:1px solid var(--line);border-radius:12px;
+  border:1px solid var(--line);border-radius:var(--r-card);
   background:var(--surface);color:var(--text);
   padding:24px 28px;min-width:390px;
   font-family:var(--sans);
   box-shadow:0 24px 70px rgba(0,0,0,.7);
 }
-.dialog::backdrop{background:rgba(4,6,10,.68);}
+.dialog::backdrop{background:rgba(6,4,1,.68);}
 .dialog h2{
   margin:0 0 18px;font-size:11px;font-weight:600;letter-spacing:.11em;
   text-transform:uppercase;color:var(--text-3);
@@ -1002,7 +1024,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
   display:flex;align-items:stretch;gap:12px;
   padding:9px 14px;
   border-top:1px solid var(--line);
-  background:var(--surface-2);
+  background:var(--scan),var(--surface-2);
 }
 .hourly-k{flex:none;align-self:center;}
 .hourly-cells{display:flex;flex:1;min-width:0;gap:5px;overflow-x:auto;padding-bottom:2px;}
@@ -1012,7 +1034,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
   padding:6px 4px;border:1px solid var(--line-soft);border-radius:var(--r-ctl);
   background:var(--surface);
 }
-.hourly-cell.wet{border-color:rgba(90,169,255,.4);background:rgba(90,169,255,.09);}
+.hourly-cell.wet{border-color:rgba(111,184,255,.4);background:rgba(111,184,255,.09);}
 .hourly-t{font-size:10.5px;color:var(--text-3);white-space:nowrap;}
 .hourly-deg{font-size:14px;font-weight:600;color:var(--text);line-height:1.2;}
 .hourly-pop{font-size:10.5px;color:var(--text-3);}
@@ -1024,7 +1046,7 @@ body.picking #map .maplibregl-canvas-container{cursor:crosshair;}
 body.motion #map .maplibregl-canvas-container,
 body.measuring #map .maplibregl-canvas-container{cursor:cell;}
 .wx-tooltip.motion-label{
-  background:rgba(15,19,27,.94);border:1px solid var(--accent);box-shadow:var(--shadow-sm);
+  background:rgba(18,12,5,.94);border:1px solid var(--accent);box-shadow:var(--shadow-sm);
   color:var(--accent);font-family:var(--mono);font-size:11px;
   padding:3px 8px;border-radius:var(--r-ctl);
 }
@@ -1131,7 +1153,7 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .saved-item{gap:6px;}
 .saved-go{min-width:0;overflow-wrap:anywhere;}
 .saved-rename{flex:none;}
-#savedUndo{padding:8px;border:1px solid var(--accent-dim);border-radius:6px;font-size:12px;}
+#savedUndo{padding:8px;border:1px solid var(--accent-dim);border-radius:var(--r-card);font-size:12px;}
 .budget-remaining{font-size:19px;line-height:1.3;font-weight:600;margin:2px 0 5px;}
 #budgetPaused{color:var(--yellow);}
 .note{overflow-wrap:anywhere;}
@@ -1139,10 +1161,10 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .layer-more.settings{margin-top:10px;}
 .layer-card .btn{max-width:100%;}
 .layer-status-strip{position:absolute;z-index:630;top:14px;left:16px;right:112px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;}
-.layer-status{pointer-events:auto;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:rgba(15,19,27,.95);color:var(--text-2);font-size:11px;line-height:1.5;max-width:min(100%,360px);white-space:normal;overflow-wrap:anywhere;box-shadow:var(--shadow-sm);}
+.layer-status{pointer-events:auto;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-card);background:rgba(18,12,5,.95);color:var(--text-2);font-size:11px;line-height:1.5;max-width:min(100%,360px);white-space:normal;overflow-wrap:anywhere;box-shadow:var(--shadow-sm);}
 .layer-status.warn,.layer-status.degraded{border-color:var(--yellow);color:var(--yellow);}
 .layer-status.alarm,.layer-status.bad{border-color:var(--red);color:var(--red);}
-.weather-start{position:absolute;z-index:635;left:16px;top:106px;max-width:calc(100% - 104px);padding:12px;border:1px solid var(--line);border-radius:8px;background:rgba(15,19,27,.96);box-shadow:var(--shadow-sm);}
+.weather-start{position:absolute;z-index:635;left:16px;top:106px;max-width:calc(100% - 104px);padding:12px;border:1px solid var(--line);border-radius:var(--r-card);background:rgba(18,12,5,.96);box-shadow:var(--shadow-sm);}
 .weather-start>b{display:block;font-size:13px;font-weight:500;margin-bottom:8px;}
 .weather-start .row{flex-wrap:wrap;}
 .weather-start .btn{min-width:0;}
@@ -1155,8 +1177,8 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .timeline .tl-time{min-width:65px;}
 #historyState{font-size:11px;color:var(--yellow);}
 .timeline-tools{position:relative;flex:none;}
-.timeline-tools>summary{cursor:pointer;list-style:none;font-size:11px;color:var(--text-2);padding:7px 9px;border:1px solid var(--line);border-radius:5px;}
-.timeline-tools>div{position:absolute;bottom:40px;right:0;width:310px;max-height:55vh;overflow:auto;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);}
+.timeline-tools>summary{cursor:pointer;list-style:none;font-size:11px;color:var(--text-2);padding:7px 9px;border:1px solid var(--line);border-radius:var(--r-card);}
+.timeline-tools>div{position:absolute;bottom:40px;right:0;width:310px;max-height:55vh;overflow:auto;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow);}
 .timeline-tools .row{margin-bottom:8px;}
 .hourly-heading{display:flex;flex-direction:column;gap:4px;max-width:190px;flex:none;}
 .hourly-heading>b{font-size:12px;}
@@ -1165,7 +1187,7 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 .hourly-cell{flex:0 0 82px;min-height:86px;position:relative;}
 .hourly-cell:hover,.hourly-cell[aria-expanded=true]{border-color:var(--accent);background:var(--raised);}
 .hourly-date{font-size:10px;color:var(--text-2);}
-.hourly-detail{position:fixed;z-index:700;bottom:95px;right:20px;padding:16px;max-width:min(460px,calc(100vw - 32px));max-height:55vh;overflow:auto;background:var(--surface);border:1px solid var(--accent-dim);border-radius:8px;box-shadow:var(--shadow);}
+.hourly-detail{position:fixed;z-index:700;bottom:95px;right:20px;padding:16px;max-width:min(460px,calc(100vw - 32px));max-height:55vh;overflow:auto;background:var(--surface);border:1px solid var(--accent-dim);border-radius:var(--r-card);box-shadow:var(--shadow);}
 .hourly-detail h3{margin-top:0;}
 .fc-what{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45;}
 .fc-what,.fc-name{overflow-wrap:anywhere;}
@@ -1186,7 +1208,7 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
 #forecastStatus:empty,#hourlyStatus:empty,#condStatus:empty,#alertRequestStatus:empty{display:none;}
 .dialog{min-width:0;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px;}
 .dialog h2{font-size:18px;text-transform:none;letter-spacing:0;color:var(--text);}
-.dialog textarea{display:block;width:100%;min-height:220px;height:42vh;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:10px;font:12px/1.6 var(--mono);margin:10px 0;}
+.dialog textarea{display:block;width:100%;min-height:220px;height:42vh;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:var(--r-card);padding:10px;font:12px/1.6 var(--mono);margin:10px 0;}
 .dialog>input,.dialog select{display:block;width:100%;margin:7px 0 12px;}
 .dialog .row{flex-wrap:wrap;gap:8px;}
 .watch-row{flex-wrap:wrap;align-items:flex-start;gap:6px;}
@@ -1218,3 +1240,8 @@ input[aria-invalid=true]{border-color:var(--red);outline:1px solid var(--red);}
   .stage-empty{padding:14px;}.toast{max-width:calc(100% - 24px);white-space:normal;}
 }
 .share-url { width: 100%; box-sizing: border-box; margin-top: 4px; }
+
+/* Users who ask for more contrast get the phosphor without the effects. */
+@media (prefers-contrast:more){
+  :root{--scan:linear-gradient(transparent,transparent);--glow:none;}
+}
