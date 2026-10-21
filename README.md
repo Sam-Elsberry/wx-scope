@@ -110,22 +110,27 @@ They are worth stating because each replaced something that actively did not
 work, and any restyle should keep them. The full reasoning is at the top of
 `css/wx.css`.
 
-1. **The accent is cool; the warnings are warm.** The interface used to be amber
-   on olive-black — every border, label, button and heading — while also needing
-   yellow, orange and red to mean Moderate, Severe and Extreme. The warnings had
-   nothing to stand out *from*. Chrome is now blue-grey with one sky-blue
-   accent, and the warm half of the palette belongs to severity alone. Your own
-   location marker and the storm-motion track moved off amber for the same
-   reason. A selftest case fails the build if a chrome token is ever set to a
-   severity colour.
-2. **Monospace is for data, not for prose.** Everything used to be monospace at
-   9–11px, including the explanatory notes that are most of the point of this
-   app. Those are now sans at a readable size; monospace is kept for clock
-   times, byte counts, coordinates, temperatures and table figures — values
-   compared down a column or updated in place, where tabular figures stop the
-   layout twitching every 30 seconds. The faintest text step was measured at
-   4.37:1 against the panel and is now 5.5:1, and a selftest case holds it
-   above AA on every surface it can land on.
+The look is an amber phosphor terminal: warm black, amber type in three
+measured brightness steps, faint scanlines on the chrome (never over the map)
+and a glow on headings and live readings. Turning on your system's
+"more contrast" setting drops the scanlines and glow.
+
+1. **Amber never fills; a fill means a warning.** An earlier amber theme lost
+   the warnings: with every border, label and button amber, yellow, orange and
+   red had nothing to stand out *from*. So the chrome is outlines, faint washes
+   and type, and never a solid amber block. Severe and Extreme warnings are
+   drawn in inverse video: a solid block of the severity colour with dark text,
+   on the map banner, on the alert card and on the ALERTS header. The severity
+   colours are kept off the amber axis, every severity is also named in text,
+   and a selftest case fails the build if a chrome token is ever set to a
+   severity colour. Map data colours (radar ramps, warning outlines, your
+   location marker and the storm-motion track) are not part of the theme.
+2. **Monospace for the machine, sans for the explanations.** The chrome
+   (labels, buttons, readings, inputs) is monospace, which carries most of the
+   terminal feel. The explanatory notes and the alert text stay in sans at a
+   readable size, because they were once 9–11px monospace and nobody could
+   read them. The faintest text step is 6.8:1 against the panel, and a
+   selftest case holds every step above AA on every surface it can land on.
 3. **Hierarchy by weight, not colour alone.** ALERTS carries life-safety
    information and DATA carries a byte counter, and they used to look identical.
    A running Severe-or-worse warning now marks the ALERTS header itself, so the
