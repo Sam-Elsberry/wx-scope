@@ -27,4 +27,32 @@ for (const bad of ['', '#', '#lat=91&lon=0', '#lat=0&lon=181', '#lat=abc&lon=1',
   assert.strictEqual(parse(bad), null, 'should reject ' + bad);
 }
 assert.strictEqual(parse('#lat=35&lon=-97&product=sat').product, null);
+
+// Typed coordinate boxes share parse's decimal rule: no hex/exponent/binary.
+// (Via the form: locSetBtn reads coordinateInput.)
+function boot(hash, saved) {
+  const els = {};
+  const $ = id => els[id] || (els[id] = { value: '', textContent: '', hidden: false, disabled: false, classList: { toggle() {} },
+    setAttribute() {}, addEventListener() {}, contains() { return false; }, querySelectorAll() { return []; }, querySelector() { return null; } });
+  const store = new Map(saved ? [['location', saved]] : []);
+  const W = { $, state: { lat: null, lon: null }, store: { get: (k, f) => store.has(k) ? store.get(k) : f, set: (k, v) => store.set(k, v), del: k => store.delete(k) },
+    on() {}, emit() {}, hasLocation: () => Number.isFinite(W.state.lat), escapeHtml: String, fmtBytes: String, registerApiPath() {},
+    gazetteer: { available: () => true, ready: () => false, loadFromCache: async () => false, PLACES_BYTES: 1, ZIPS_BYTES: 1 } };
+  const c = { window: { WX: W }, WX: W, document: { addEventListener() {}, body: { classList: { toggle() {} } } }, navigator: {},
+    history: { replaceState() {} }, location: { href: 'http://localhost/', protocol: 'http:', origin: 'http://localhost', pathname: '/', search: '', hash },
+    console, URL, AbortController, setTimeout, clearTimeout };
+  vm.runInNewContext(source, c, { filename: 'location.js' });
+  W.location.initUI();
+  return { W, $, store };
+}
+const home = { lat: 35.2, lon: -97.5, source: 'manual', name: null };
+const shared = boot('#lat=40.5&lon=-75.25', home);
+assert.strictEqual(shared.W.state.lat, 40.5, 'share link did not show the shared place');
+assert.deepStrictEqual(JSON.parse(JSON.stringify(shared.store.get('location'))), home, 'share link overwrote the saved home');
+for (const [lat, lon, ok] of [['0x1F', '10', false], ['1e1', '10', false], ['0b11', '10', false], ['', '10', false], ['35', '-97.5164', true], [' .5 ', '+1', true], ['-9.5164', '1', true]]) {
+  const t = boot('', null);
+  t.$('latIn').value = lat; t.$('lonIn').value = lon; t.$('locSetBtn').onclick();
+  assert.strictEqual(Number.isFinite(t.W.state.lat), ok, 'coordinate box ' + lat + ',' + lon);
+  if (ok) assert.strictEqual(t.W.state.lat, Number(lat.trim()));
+}
 console.log('share-link tests passed');

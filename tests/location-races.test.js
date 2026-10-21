@@ -194,8 +194,10 @@ async function flush(count = 8) {
   // proxy configured; only street-address search and reverse naming need one.
   assert(!disabled.$('searchIn').disabled && !disabled.$('searchBtn').disabled,
     'offline city/ZIP search was advertised as unusable without a proxy');
-  assert(disabled.$('nameLocBtn').disabled,
-    'reverse naming was enabled without a configured geocoder proxy');
+  assert(disabled.$('nameLocBtn').disabled && disabled.$('nameLocBtn').hidden,
+    'reverse naming was offered without a configured geocoder proxy');
+  disabled.WX.location.set(35, -97, 'manual');
+  assert(disabled.$('nameLocBtn').hidden, 'setting a place re-showed the dead naming button');
   assert.strictEqual(disabled.$('costSearch').textContent, 'free after one-time index download',
     'offline search did not show its one-time-download cost label');
   assert.strictEqual(disabled.$('costName').textContent, 'proxy required',

@@ -684,9 +684,8 @@
       }
       WX.on('tiles:measured', renderSelection);
       WX.on('data:cap', renderSelection);
-      WX.on('data:uncap', () => {
-        if (requested && !open) loadOverlay({ explicit: false }); else renderSelection();
-      });
+      // Never reload on uncap: downloading a tile set needs a click (Refresh satellite).
+      WX.on('data:uncap', renderSelection);
       WX.on('map', state => { if (!state.open && requested) hideOverlay(); });
       window.addEventListener('resize', renderStatus);
 

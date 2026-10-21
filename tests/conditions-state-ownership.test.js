@@ -74,6 +74,10 @@ const WX = {
   setTimeZone() {},
   // core.js owns the app-wide units choice; mirror its contract here.
   units() { return WX.store.pick('units', ['imperial', 'metric'], 'imperial'); },
+  // core.js owns these formatters; the exact strings are tested in conditions-units.
+  fmtSpeed: kmh => Math.round(kmh) + ' km/h',
+  fmtDistKm: km => km + ' km',
+  fmtHeightM: m => Math.round(m) + ' m',
   setUnits(next) { WX.store.set('units', next); WX.emit('units', { units: next }); },
   discardResponse() { discardedResponses++; },
   geo: { COMPASS: ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
@@ -710,8 +714,8 @@ function observation(description) {
     });
     assert.match(futureIssue, /issue time is in the future.*cannot be confirmed/);
     assert.match(futureIssue, /unverified/);
-    assert.strictEqual(WX.test.validateConditionsPeriods([{ ...past, endTime: 'not a date' }], 4, false), null);
-    assert.strictEqual(WX.test.validateConditionsPeriods([{ ...past, endTime: past.startTime }], 4, false), null);
+    assert.strictEqual(WX.test.validatedPeriods([{ ...past, endTime: 'not a date' }], 4, false), null);
+    assert.strictEqual(WX.test.validatedPeriods([{ ...past, endTime: past.startTime }], 4, false), null);
 
     // Q15: duplicate refreshes share one operation; slow feedback persists,
     // hiding is allowed during work, and completion respects that newer choice.

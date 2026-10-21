@@ -171,6 +171,14 @@
     TAG_TEXT.forEach(([re, tag]) => { if (re.test(haystack)) consider(tag); });
     return best;
   }
+  // Severity, then emergency tag, then Immediate urgency. NWS rates a Tornado
+  // Watch and a Flash Flood Emergency both 'Severe', so severity alone let
+  // feed order pick the banner.
+  function byPriority(a, b) {
+    return (SEV_RANK[sevOf(a)] ?? 4) - (SEV_RANK[sevOf(b)] ?? 4) ||
+      (TAG_RANK[emergencyTag(b)] || 0) - (TAG_RANK[emergencyTag(a)] || 0) ||
+      (((b.properties || {}).urgency === 'Immediate') - ((a.properties || {}).urgency === 'Immediate'));
+  }
   function emergencyBadge(tag) {
     return tag ? '<span class="emerg-badge">' + WX.escapeHtml(tag) + '</span>' : '';
   }
@@ -558,7 +566,7 @@
       // Expired items sink regardless of how severe they were.
       const ea = isExpired(a, now) ? 1 : 0, eb = isExpired(b, now) ? 1 : 0;
       if (ea !== eb) return ea - eb;
-      return (SEV_RANK[sevOf(a)] ?? 4) - (SEV_RANK[sevOf(b)] ?? 4);
+      return byPriority(a, b);
     });
 
     const fresh = opts.fresh ? markNew(list) : [];
@@ -789,8 +797,12 @@
       el.innerHTML = 'Last checked ' + attemptAge + ' ago.' +
         (zone ? ' <span class="zone-note">' + WX.escapeHtml(zone) + '.</span>' : '') + clockNote;
     } else if (meta.kind === 'cached') {
-      el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
-        ' — showing cached alerts from ' + dataAgeText + ' ago</span>' + clockNote;
+      // The list and the announcement already say whether there are alerts;
+      // this line only says where the result came from and how old it is.
+      el.innerHTML = '<span class="stale-note">' + (meta.reason === 'not checked yet this session'
+        ? 'Cached ' + (dataAgeText ? dataAgeText + ' ago' : 'at an unknown time') + ', not re-checked this session.'
+        : WX.escapeHtml(meta.reason) + ' — showing cached alerts from ' + dataAgeText + ' ago') +
+        '</span>' + clockNote;
     } else if (meta.kind === 'stale') {
       el.innerHTML = '<span class="stale-note">' + WX.escapeHtml(meta.reason) +
         ' — showing unconfirmed alerts last confirmed ' + dataAgeText + ' ago' +
@@ -1127,7 +1139,7 @@
         const raw = alertCollection(data);
         const localNow = clockNow(watchClock);
         const list = raw.filter(f => !isExpired(f, localNow));
-        list.sort((a, b) => (SEV_RANK[sevOf(a)] ?? 4) - (SEV_RANK[sevOf(b)] ?? 4));
+        list.sort(byPriority);
         rows.push({ place: place, list: list, clock: watchClock, checkedAt: receivedAt });
       } catch (e) {
         rows.push({ place: place, error: e.message === 'HTTP 400' ? 'outside NWS coverage' : e.message });
@@ -1324,6 +1336,7 @@
   WX.test.alertIntervalMins = intervalMins;
   WX.test.alertSummaryProvenance = summaryProvenance;
   WX.test.alertEmergencyTag = emergencyTag;
+  WX.test.alertByPriority = byPriority;
   WX.test.urgentAlertText = urgentText;
   WX.test.alertPollPreference = readAlertPoll;
   WX.test.alertAnnouncementFor = announcementFor;

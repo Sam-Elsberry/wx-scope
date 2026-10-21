@@ -186,7 +186,7 @@ assert.ok(mountain.stationHpa < 720 && mountain.standardHpa < 720, 'station pres
 assert.strictEqual(T.classifyPressure(1000, 3000).label, 'low');
 assert.strictEqual(T.classifyPressure(1030, 3000).label, 'high');
 assert.strictEqual(T.classifyPressure(null, 3000), null);
-assert.strictEqual(T.pressureText(1013.25, 0), '29.92 inHg / 1.013 bar · normal');
+assert.strictEqual(T.pressureText(1013.25, 0), '29.92 inHg · normal');
 
 // Observation temperatures: only degC/degF are read; an unknown code is
 // missing, not silently taken as Celsius.
@@ -207,7 +207,7 @@ assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degC', value: null })
   row('Wind', 'S 12 mph');
   row('Dew point', '41°F');
   row('Humidity', '71%');
-  row('Pressure', '30.00 inHg / 1.016 bar · normal');
+  row('Pressure', '30.00 inHg · normal');
   row('Visibility', '10 mi');
   row('Sky cover', 'broken at 4,003 ft; overcast at 10,007 ft');
   row('24-hour high / low', 'high 64°F');
@@ -223,9 +223,14 @@ assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degC', value: null })
   assert.strictEqual(element('unitsToggle').textContent, '°C');
   const metric = element('condBody').innerHTML;
   for (const text of ['20 km/h', '16 km', '5°C', '1,609 m ASL', '2.5 mm', 'broken at 1,220 m',
-    '30.00 inHg / 1.016 bar · normal']) {
+    '1,016 hPa · normal']) {
     assert.ok(metric.includes(text), 'metric render lacks ' + text + '\n' + metric);
   }
+  // Fog: 400 m must not round to "0 km" (two toggles re-render the held reading).
+  observation.visibility.value = 400;
+  element("unitsToggle").onclick();
+  element("unitsToggle").onclick();
+  assert.ok(element("condBody").innerHTML.includes("<dt>Visibility</dt><dd>0.4 km</dd>"), "fog visibility lost its decimal");
 
   // Situation summary: ui.js (boot deferred) with the other modules stubbed.
   WX.location = { name: 'Denver' };
@@ -242,7 +247,7 @@ assert.strictEqual(T.observationTempC({ unitCode: 'wmoUnit:degC', value: null })
   assert.strictEqual(lines[start + 2], 'Elevation: 1,609 m ASL');
   assert.match(lines[start + 3], /^Observed: \d{4} Hours M[DS]T — observed 10m ago/);
   assert.ok(lines.includes('Temperature: 10°C'), summary);
-  assert.ok(lines.includes('Pressure: 30.00 inHg / 1.016 bar · normal'), summary);
+  assert.ok(lines.includes('Pressure: 1,016 hPa · normal'), summary);
   assert.match(summary, /^as of \d{4} Hours /m);
   assert.match(summary, /^Radar: Composite at \d{4} Hours /m);
   assert.doesNotMatch(summary, /\b(AM|PM)\b/, 'a 12-hour time reached the summary');

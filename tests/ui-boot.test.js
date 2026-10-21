@@ -172,6 +172,23 @@ if (shortcutCalls.filter(c => c === 'radar:toggle').length !== 1 ||
   throw new Error('keyboard repeat policy regressed: ' + shortcutCalls.join(', '));
 }
 
+// #60: arrows pan when #map has focus (and do not also step radar frames).
+{
+  const pans = [];
+  WX.mapview.map = { getContainer() { return { getBoundingClientRect() { return { width: 800, height: 400 }; } }; },
+    panBy(o) { pans.push(o.join(',')); } };
+  const before = calls.filter(c => c === 'radar:step').length;
+  let prevented = false;
+  keydown({ key: 'ArrowRight', repeat: false, ctrlKey: false, metaKey: false, altKey: false,
+    target: { tagName: 'DIV', id: 'map' }, preventDefault() { prevented = true; } });
+  keydown({ key: 'ArrowUp', repeat: false, ctrlKey: false, metaKey: false, altKey: false,
+    target: { tagName: 'DIV', id: 'map' }, preventDefault() {} });
+  if (pans.join('|') !== '200,0|0,-100' || !prevented || calls.filter(c => c === 'radar:step').length !== before) {
+    throw new Error('map-focused arrows did not pan exactly once without stepping radar: ' + pans.join('|'));
+  }
+  delete WX.mapview.map;
+}
+
 // H04: raw F5 refresh remains lightweight while keyboard help owns focus.
 let radarRefreshes = 0, goesRefreshes = 0;
 WX.radar.open = true;

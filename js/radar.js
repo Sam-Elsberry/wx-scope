@@ -209,7 +209,7 @@
     refl: {
       kind: 'frames', tag: 'reflectivity', source: 'rainviewer', family: 'radar',
       nativeZoom: 7, tileBytes: REFL_TILE_BYTES, legend: 'refl',
-      name: 'composite reflectivity', readout: 'generation'
+      name: 'composite reflectivity', readout: 'image'
     },
     site: {
       kind: 'site', code: 'N0B', tag: 'site reflectivity', source: 'iem', family: 'radar',
@@ -224,7 +224,7 @@
     sat: {
       kind: 'frames', tag: 'visible', source: 'gibs', family: 'satellite',
       nativeZoom: 7, tileBytes: SAT_TILE_BYTES, legend: 'visible',
-      name: 'GOES red visible', readout: 'observed',
+      name: 'GOES red visible', readout: 'image',
       staleWarnS: SAT_STALE_WARN_S, staleBadS: SAT_STALE_BAD_S,
       tms: 'GoogleMapsCompatible_Level7',
       layers: {
@@ -235,7 +235,7 @@
     satir: {
       kind: 'frames', tag: 'infrared', source: 'gibs', family: 'satellite',
       nativeZoom: 6, tileBytes: SATIR_TILE_BYTES, legend: 'ir',
-      name: 'GOES clean infrared', readout: 'observed',
+      name: 'GOES clean infrared', readout: 'image',
       staleWarnS: SAT_STALE_WARN_S, staleBadS: SAT_STALE_BAD_S,
       tms: 'GoogleMapsCompatible_Level6',
       layers: {
@@ -1274,13 +1274,13 @@
     renderMapStatus();
     const history = $('historyState');
     if (history) history.textContent = open && shownEpoch() != null ?
-      (viewingKeptScan() ? 'Kept scan, not live · ' : viewingHistory() ? 'History · ' : 'Latest available · ') +
-      WX.timeOf(shownEpoch()) : '';
+      // The time itself is right beside this in #histTime; this only names the state.
+      (viewingKeptScan() ? 'Kept scan, not live' : viewingHistory() ? 'History' : 'Latest') : '';
     const latest = $('latestFrameBtn');
     if (latest) latest.disabled = !open || !isFrameProduct() || !frames.length || (!viewingHistory() && pendingIdx == null);
     if (!open || !activeLayer()) { $('frameReadout').hidden = true; return; }
     $('frameReadout').hidden = false;
-    $('frameReadoutKey').textContent = P().readout;
+    $('frameReadoutKey').textContent = P().readout + ' age';
     const st = ageState();
     let text = st.text, sev = st.sev;
     if (st.normal) {
@@ -1301,7 +1301,16 @@
   function startAgeTicker() {
     clearInterval(ageTimer);
     renderAge();
-    ageTimer = setInterval(renderAge, 15000);
+    ageTimer = setInterval(() => {
+      // Retire an over-age single-site scan even when no poll or load runs
+      // (auto-refresh off, data cap hit). Only the not-fresh branch of
+      // ageSiteFrame runs here, and it removes imagery without fetching.
+      if (open && isSiteProduct() && activeSite && frameEpoch != null &&
+          !isFresh(frameEpoch, radarClockSkewMs)) {
+        ageSiteFrame('This single-site scan aged past the one-hour limit.');
+      }
+      renderAge();
+    }, 15000);
   }
 
   function setTimelineEnabled(on) {
@@ -1468,6 +1477,11 @@
         renderRefreshState();
       };
       const onMap = () => !!WX.mapview.map && WX.mapview.map.hasLayer(lyr);
+      // A background tab (or a map whose style is still loading) requests no
+      // tiles at all; waiting that out like a hold beats reporting a failure
+      // the user comes back to.
+      const stalled = () => (typeof document !== 'undefined' && document.hidden) ||
+        (!!WX.mapview.map && WX.mapview.map._styleReady === false);
       const done = timedOut => {
         clearTimeout(timer);
         lyr.off('load', loaded);
@@ -1476,7 +1490,7 @@
       };
       const loaded = () => done(false);
       const wait = () => {
-        if (lyr.held && onMap()) {
+        if ((lyr.held || stalled()) && onMap()) {
           setPaused(true);
           timer = setTimeout(wait, HOLD_RECHECK_MS);
           return;
@@ -1506,7 +1520,7 @@
     const forProduct = product;
     if (opts && opts.gen != null && stale(opts.gen)) return null;
     i = Math.max(0, Math.min(frames.length - 1, i));
-    const frame = frames[i];
+    let frame = frames[i];
     const alreadyRequested = frameLayers.has(frame.time);
     // A cap crossing stops automatic playback immediately. This second gate is
     // still required for the race where the cap lands after metadata but before
@@ -1547,10 +1561,14 @@
     // showFrame of a session runs *inside* openRadar, before `open` is true.
     if (seq !== showSeq) { clearPending(); return null; } // a newer frame was asked for
     if (opts && opts.gen != null && stale(opts.gen)) { clearPending(); return null; }
-    if (product !== forProduct || !frames.includes(frame) || !WX.mapview.map) {
-      clearPending();
-      return null;
-    }
+    if (product !== forProduct || !WX.mapview.map) { clearPending(); return null; }
+    // A poll rebuilds every frame object, so match by time, not identity, and
+    // adopt the current object and index. Only a frame that left the window
+    // bails, and then the slider must go back to what is really on screen.
+    const nowIdx = frames.findIndex(f => f.time === frame.time);
+    if (nowIdx < 0) { restoreCommittedTimeline(); clearPending(); return null; }
+    i = nowIdx;
+    frame = frames[i];
     // A view change deliberately drops pending layers before their old-view
     // tiles can spend more data. Do not recreate the target and immediately
     // reveal it: that replacement has not passed readiness for the new view.
@@ -1592,7 +1610,7 @@
     $('histTime').textContent = WX.timeOf(frame.time);
     exposeFrameTime(frame, i, !!(opts && opts.announce));
     if (isSatProduct()) caption(satCaptionShort(frame.time), satAbout());
-    else caption('composite generation · ' + WX.timeOf(frame.time),
+    else caption('composite image · ' + WX.timeOf(frame.time),
       'National composite: every radar in the network merged into one picture, which is why it has no ' +
       'single site and works worldwide. Native tiles stop at zoom 7, so tighter views are upscaled and ' +
       'look soft — the SITE product is the sharp one at close range. Frames stay loaded once you have ' +
@@ -3304,7 +3322,7 @@
           if (committedIndex >= 0) exposeFrameTime(frames[committedIndex], committedIndex, false);
           captionShort(isSatProduct()
             ? satCaptionShort(frameEpoch)
-            : 'composite generation · ' + WX.timeOf(frameEpoch));
+            : 'composite image · ' + WX.timeOf(frameEpoch));
         } else if (isSiteProduct() && activeSite && frameEpoch != null) {
           captionShort(siteCaptionShort(activeSite.site, frameEpoch));
           if (viewingKeptScan()) paintSiteView();

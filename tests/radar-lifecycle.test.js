@@ -218,16 +218,22 @@ function harness() {
     test: {}
   };
 
+  const intervals = [];
+  const clock = { offsetMs: 0 };
+  class FakeDate extends Date {
+    constructor(...a) { if (a.length) super(...a); else super(Date.now() + clock.offsetMs); }
+    static now() { return Date.now() + clock.offsetMs; }
+  }
   const windowObject = { WX, addEventListener() {} };
   vm.runInNewContext(source, {
     window: windowObject, document: { body: { classList: { toggle() {} } }, createElement: () => ({ textContent: '' }) },
-    L, URL, Date, Math, Number, Object, Array, Set, Map, String, Promise, console,
-    setTimeout: setTimer, clearTimeout: clearTimer, setInterval() { return 1; }, clearInterval() {}
+    L, URL, Date: FakeDate, Math, Number, Object, Array, Set, Map, String, Promise, console,
+    setTimeout: setTimer, clearTimeout: clearTimer, setInterval(fn) { intervals.push(fn); return 1; }, clearInterval() {}
   }, { filename: 'radar.js' });
   WX.radar.initUI();
 
   return {
-    WX, elements, tileLayers, fetchUrls, pollers,
+    WX, elements, tileLayers, fetchUrls, pollers, intervals, clock,
     setFetcher(next) { fetcher = next; },
     poll() { return pollCheck(); },
     fireTimer(ms) {
@@ -455,7 +461,7 @@ async function openSatellite(h, epoch, product) {
     assert.match(h.elements.get('radarMapStatus').textContent, /History/);
     assert.match(h.elements.get('histSlider')['aria-valuetext'], /History/);
     await h.WX.radar.latestFrame();
-    assert.match(h.elements.get('historyState').textContent, /Latest available/);
+    assert.match(h.elements.get('historyState').textContent, /^Latest$/);
     assert.strictEqual(h.tileLayers.length, 2);
     assert.strictEqual(h.fetchUrls.length, fetched);
     assert.match(h.elements.get('loopRange').textContent, /Loop/);
@@ -1112,6 +1118,36 @@ async function openSatellite(h, epoch, product) {
       'the button still offered Refresh for imagery that is no longer on the map');
     assert.doesNotMatch(h.elements.get('costLoadRow').textContent, /loaded/,
       'the DATA row still described a loaded layer after the poll removed it');
+  }
+
+  /* A poll rebuilds every frame object; a scrub waiting on tiles must still
+     commit (matched by time), not be dropped with the slider left on it. */
+  {
+    const h = harness();
+    await openComposite(h, [now - 600, now - 300]);
+    h.WX.radar.stepFrame(-1);
+    await until(() => h.tileLayers.length === 2, 'scrubbed frame layer was not created');
+    h.setFetcher(() => composite([now - 600, now - 300]));
+    await h.poll();
+    h.settle(h.tileLayers[1], 2, 0);
+    await until(() => h.visibleTiles().includes(h.tileLayers[1]), 'scrubbed frame was dropped after a mid-load poll');
+    assert.match(h.elements.get('histTime').textContent, /./);
+    assert.strictEqual(h.elements.get('histSlider').value, 0);
+  }
+
+  /* Section 5.2: a single-site scan must come off the map once over an hour
+     old even when no poll or load runs. */
+  {
+    const h = harness();
+    await openSite(h, now - 60);
+    const layer = h.tileLayers[0];
+    assert.ok(h.visibleTiles().includes(layer));
+    h.clock.offsetMs = 3700 * 1000;
+    const fetches = h.fetchUrls.length;
+    h.intervals.forEach(fn => fn());
+    assert.ok(layer.removed, 'an over-age site scan stayed drawn');
+    h.intervals.forEach(fn => fn());
+    assert.strictEqual(h.fetchUrls.length, fetches, 'the age ticker spent data');
   }
 
   console.log('PASS radar CORS clock safety, tile outcomes, location/site ownership, ' +
