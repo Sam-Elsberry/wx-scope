@@ -116,6 +116,7 @@ let gazPlaces = [];
 let gazDownloadResult = { ok: true };
 let loadFromCacheCalls = 0;
 let downloadCalls = 0;
+let downloadGate = null;
 const fakeGazetteer = {
   PLACES_BYTES: 955200,
   available: () => gazAvailable,
@@ -129,6 +130,7 @@ const fakeGazetteer = {
   async download(kind) {
     if (kind !== 'places') return { ok: false, error: 'unexpected kind' };
     downloadCalls++;
+    if (downloadGate) await downloadGate;
     if (gazDownloadResult.ok) { gazReady = true; gazCacheHasData = true; }
     return gazDownloadResult;
   },
@@ -250,6 +252,24 @@ WX.mapview.ensure();
   }
   if (!/^1 town labeled/.test(element('labelsStatus').textContent)) {
     throw new Error('a successful render did not report its count: ' + element('labelsStatus').textContent);
+  }
+
+  // Panning mid-download bumps labelsSeq. The bytes are spent, so the finished
+  // download must still draw labels and release the button.
+  gazReady = false; gazCacheHasData = false;
+  WX.test.scheduleLabels(0);
+  await runTimers();
+  let finishDownload;
+  downloadGate = new Promise(r => { finishDownload = r; });
+  markerPoints.length = 0;
+  const pressed = element('labelsIndexBtn').onclick();
+  WX.test.scheduleLabels(0);   // the pan: updateLabels() bumps labelsSeq
+  await runTimers();
+  finishDownload(); downloadGate = null;
+  await pressed;
+  if (!element('labelsIndexBtn').hidden || markerPoints.length !== 1) {
+    throw new Error('a pan during the places download left no labels or a stuck button: ' +
+      JSON.stringify({ hidden: element('labelsIndexBtn').hidden, markers: markerPoints.length }));
   }
 
   // A session where the index was already downloaded (e.g. via the search

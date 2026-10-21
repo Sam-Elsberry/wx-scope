@@ -264,9 +264,9 @@ const T = radarWX.test;
   assert.strictEqual(shape.vel.kind, 'site');
 
   // Three genuinely different claims about time, so three different words.
-  assert.strictEqual(shape.refl.readout, 'generation');
+  assert.strictEqual(shape.refl.readout, 'image');
   assert.strictEqual(shape.site.readout, 'scan');
-  assert.strictEqual(shape.sat.readout, 'observed');
+  assert.strictEqual(shape.sat.readout, 'image');
 
   /* No synthetic imagery. GeoColor is the obvious, prettiest GOES product on
      GIBS and is deliberately not used: after dark it composites a *static*

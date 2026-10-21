@@ -137,9 +137,11 @@
     return Number.isFinite(value) ? ((value + 180) % 360 + 360) % 360 - 180 : NaN;
   }
 
+  // One plain-decimal pattern for typed boxes and share links: no hex, exponent or binary.
+  const DECIMAL = /^[+-]?(\d{1,3}(\.\d{1,10})?|\.\d{1,10})$/;
   function coordinateInput(value) {
     value = String(value).trim();
-    return value ? Number(value) : NaN;
+    return DECIMAL.test(value) ? Number(value) : NaN;
   }
 
   function cancelSearch() {
@@ -201,7 +203,7 @@
     $('locText').textContent = (placeName || 'Location set') +
       ((same ? !wasUnchecked : WX.metered && !WX.metered.on) ? '.' : ' · weather not checked.');
     ['latIn','lonIn'].forEach(id => $(id).setAttribute('aria-invalid', 'false'));
-    $('nameLocBtn').hidden = !!placeName;
+    $('nameLocBtn').hidden = !!placeName || !geocoderAllowed();
     $('nameLocBtn').disabled = !geocoderAllowed();
     $('latIn').value = la.toFixed(4);
     $('lonIn').value = lo.toFixed(4);
@@ -784,7 +786,7 @@
       if (i < 1) return null;
       fields[part.slice(0, i)] = part.slice(i + 1);
     }
-    const num = v => (typeof v === 'string' && /^-?\d{1,3}(\.\d{1,10})?$/.test(v)) ? Number(v) : NaN;
+    const num = v => (typeof v === 'string' && DECIMAL.test(v)) ? Number(v) : NaN;
     const la = num(fields.lat), lo = num(fields.lon);
     if (!valid(la, lo)) return null;
     const product = SHARE_PRODUCTS.indexOf(fields.product) >= 0 ? fields.product : null;
@@ -825,9 +827,10 @@
   function applyShareHash() {
     const parsed = parseShareHash(location.hash);
     if (!parsed) return;
-    // Same path as typed-in coordinates; persisted like them.
-    if (apply(parsed.lat, parsed.lon, 'manual')) {
-      // Preference only: radar.initUI reads it later and never opens itself.
+    // Someone else's place: show it, but leave the saved home alone.
+    if (apply(parsed.lat, parsed.lon, 'manual', { persist: false })) {
+      // Kept persisted: it is the only channel radar.initUI reads, and a radar
+      // product is a cheap preference, not saved data like the home location.
       if (parsed.product) WX.store.set('radarProduct', parsed.product);
     }
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
@@ -876,8 +879,8 @@
         if (WX.hasLocation()) reverseLookup(WX.state.lat, WX.state.lon);
       };
       $('nameLocBtn').disabled = !geocoding;
-      $('nameLocBtn').textContent = geocoding
-        ? 'Name this location' + priceTag(' · ~1 KB') : 'Naming unavailable';
+      $('nameLocBtn').hidden = !geocoding || !!placeName;
+      $('nameLocBtn').textContent = 'Name this location' + priceTag(' · ~1 KB');
       if ($('costSearch')) $('costSearch').textContent = geocoding ? '~0.5 KB'
         : localOnly ? 'free after one-time index download' : 'proxy required';
       if ($('costName')) $('costName').textContent = geocoding ? '~1 KB' : 'proxy required';

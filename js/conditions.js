@@ -65,6 +65,8 @@
   let observationAgeTimer = null;
   // Units are one app-wide choice owned by core.js (WX.units / the `units`
   // event). The override exists only for WX.test.forecastTemperature.
+  // Price suffix for a button label; empty on an unmetered connection.
+  const priceTag = s => (WX.metered ? WX.metered.tag(s) : s);
   let unitsOverride = null;
   const units = () => unitsOverride || WX.units();
   // Object identity is not a liveness token: an ordinary refresh can read an
@@ -182,23 +184,7 @@
       : Math.round(c) + '°C';
   }
 
-  function speed(kph) {
-    if (kph == null) return null;
-    kph = Number(kph);
-    if (!Number.isFinite(kph)) return null;
-    return units() === 'imperial'
-      ? Math.round(kph / 1.609344) + ' mph'
-      : Math.round(kph) + ' km/h';
-  }
 
-  function distance(m) {
-    if (m == null) return null;
-    m = Number(m);
-    if (!Number.isFinite(m)) return null;
-    return units() === 'imperial'
-      ? (m / 1609.344).toFixed(1).replace(/\.0$/, '') + ' mi'
-      : Math.round(m / 1000) + ' km';
-  }
 
   /* ---------- observation quantities ----------
      NWS reports each value as {value, unitCode} with WMO unit codes. The usual
@@ -234,17 +220,11 @@
     return units() === 'imperial' ? (mm / 25.4).toFixed(2) + ' in' : mm.toFixed(1) + ' mm';
   }
 
-  function height(m) {
-    if (m == null || !Number.isFinite(m)) return null;
-    return units() === 'imperial'
-      ? Math.round(m / 0.3048).toLocaleString('en-US') + ' ft'
-      : Math.round(m).toLocaleString('en-US') + ' m';
-  }
 
   /* ---------- pressure ----------
      Shown as reported (NWS barometricPressure, which is the METAR altimeter
      setting: station pressure reduced to sea level through the ICAO standard
-     atmosphere) in both inHg and bar. The high/normal/low word is the subtle
+     atmosphere), in inHg or hPa following the units toggle. The high/normal/low word is the subtle
      part. Comparing that sea-level value with the standard pressure *at the
      station's height* would call every mountain station "high"; comparing the
      raw station pressure with 1013.25 hPa would call it permanently "low".
@@ -278,7 +258,10 @@
   function pressureText(seaLevelHpa, elevationM) {
     const c = classifyPressure(seaLevelHpa, elevationM);
     if (!c) return null;
-    return (seaLevelHpa / 33.8639).toFixed(2) + ' inHg / ' + (seaLevelHpa / 1000).toFixed(3) + ' bar · ' + c.label;
+    const value = units() === 'metric'
+      ? Math.round(seaLevelHpa).toLocaleString('en-US') + ' hPa'
+      : (seaLevelHpa / 33.8639).toFixed(2) + ' inHg';
+    return value + ' · ' + c.label;
   }
 
   const SKY = { SKC: 'clear', CLR: 'clear', NCD: 'clear', NSC: 'no significant cloud', FEW: 'few',
@@ -289,7 +272,7 @@
       if (!layer || typeof layer !== 'object') return null;
       const amount = typeof layer.amount === 'string' ? (SKY[layer.amount] || null) : null;
       if (!amount) return null;
-      const base = height(lengthMetres(layer.base));
+      const base = WX.fmtHeightM(lengthMetres(layer.base), units());
       return base && !/clear|no significant/.test(amount) ? amount + ' at ' + base : amount;
     }).filter(Boolean);
     return parts.length ? parts.join('; ') : null;
@@ -334,8 +317,8 @@
       if (feels && feels !== temp(tempC(obs.temperature))) add('Feels like', feels);
     }
     add('Present weather', presentWeatherText(obs.presentWeather));
-    const wind = speed(speedKmh(obs.windSpeed));
-    const gust = speed(speedKmh(obs.windGust));
+    const wind = WX.fmtSpeed(speedKmh(obs.windSpeed), units());
+    const gust = WX.fmtSpeed(speedKmh(obs.windGust), units());
     const dir = bearing(quantity(obs.windDirection, { 'degree_(angle)': 1 }));
     const calm = speedKmh(obs.windSpeed) === 0;
     add('Wind', wind ? (calm && !gust ? 'calm' : (dir ? dir + ' ' : '') + wind) +
@@ -346,7 +329,8 @@
     const slp = pressureHpa(obs.barometricPressure) != null
       ? pressureHpa(obs.barometricPressure) : pressureHpa(obs.seaLevelPressure);
     add('Pressure', pressureText(slp, stationElevation()));
-    add('Visibility', distance(lengthMetres(obs.visibility)));
+    const vis = lengthMetres(obs.visibility);
+    add('Visibility', vis == null ? null : WX.fmtDistKm(vis / 1000, units()));
     add('Sky cover', skyText(obs.cloudLayers));
     const hi = temp(tempC(obs.maxTemperatureLast24Hours));
     const lo = temp(tempC(obs.minTemperatureLast24Hours));
@@ -354,7 +338,8 @@
     add('Precipitation, last hour', precipAmount(precipMm(obs.precipitationLastHour)));
     add('Precipitation, last 3 hours', precipAmount(precipMm(obs.precipitationLast3Hours)));
     add('Precipitation, last 6 hours', precipAmount(precipMm(obs.precipitationLast6Hours)));
-    add('Station elevation', height(stationElevation()) ? height(stationElevation()) + ' ASL' : null);
+    const elev = WX.fmtHeightM(stationElevation(), units());
+    add('Station elevation', elev ? elev + ' ASL' : null);
     return rows;
   }
 
@@ -868,8 +853,7 @@
       render();
       armObservationAgeTimer();
       setText('condStatus', '');
-      announceConditions('Conditions updated. ' +
-        observationAgeText(observationAge(obs.timestamp, obsClockSkewMs)) + '.');
+      announceConditions('Conditions updated.');
       announceChecked();
     } catch (e) {
       if (!current()) return;
@@ -1260,14 +1244,14 @@
       button.hidden = !available && !periods.length;
       button.disabled = busy && !periods.length;
       button.textContent = periods.length ? (visible ? 'Hide ' : 'Show ') + kind + ' · free' :
-        busy ? 'Refreshing ' + kind + '…' : (failure ? 'Retry ' : 'Show ') + kind + ' (' + quote + ')';
+        busy ? 'Refreshing ' + kind + '…' : (failure ? 'Retry ' : 'Show ') + kind + priceTag(' (' + quote + ')');
       button.setAttribute('aria-expanded', visible ? 'true' : 'false');
       const refreshButton = $(kind + 'RefreshBtn');
       if (refreshButton) {
         refreshButton.hidden = !visible;
         refreshButton.disabled = busy || !available;
         refreshButton.textContent = busy ? 'Refreshing ' + kind + '…' :
-          (failure ? 'Retry ' : 'Refresh ') + kind + ' (' + quote + ')';
+          (failure ? 'Retry ' : 'Refresh ') + kind + priceTag(' (' + quote + ')');
       }
       const status = $(kind + 'Status');
       if (status) status.hidden = !visible;
@@ -1296,7 +1280,7 @@
     summary() {
       if (!obs || !meta) return null;
       const t = temp(tempC(obs.temperature));
-      const wind = speed(speedKmh(obs.windSpeed));
+      const wind = WX.fmtSpeed(speedKmh(obs.windSpeed), units());
       const dir = bearing(quantity(obs.windDirection, { 'degree_(angle)': 1 }));
       const age = observationAge(obs.timestamp, obsClockSkewMs);
       return [obs.textDescription, t, wind ? 'wind ' + (dir ? dir + ' ' : '') + wind : null]
@@ -1314,7 +1298,7 @@
         station: meta.station,
         stationName: meta.stationName || null,
         city: meta.city || null,
-        elevation: elevation === null ? null : height(elevation) + ' ASL',
+        elevation: elevation === null ? null : WX.fmtHeightM(elevation, units()) + ' ASL',
         observed: obs.timestamp ? WX.stampOf(obs.timestamp) : null,
         age: observationAgeText(observationAge(obs.timestamp, obsClockSkewMs)),
         readings: observationRows(true).filter(r => r.label !== 'Station elevation')
@@ -1371,6 +1355,7 @@
       $('unitsToggle').onclick = () => {
         WX.setUnits(units() === 'imperial' ? 'metric' : 'imperial');
       };
+      WX.on('metered', renderCosts);
       WX.on('units', () => {
         paintUnitsToggle();
         if (obs) render();
@@ -1478,10 +1463,6 @@
   WX.test.conditionsCacheKey = keyFor;
   WX.test.conditionsRefreshDecision = refreshDecision;
   WX.test.conditionsProductProvenance = productProvenance;
-  WX.test.validateConditionsPeriods = validatedPeriods;
-  WX.test.hourlyPrecipitation = function (value) {
-    const raw = value != null ? Number(value) : NaN;
-    return Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : null;
-  };
+  WX.test.hourlyPrecipitation = value => precipitation({ probabilityOfPrecipitation: { value: value } });
 
 })(window.WX);

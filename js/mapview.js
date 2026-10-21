@@ -661,11 +661,10 @@
   async function downloadPlacesIndex() {
     const btn = $('labelsIndexBtn');
     const map0 = map;
-    const seq = labelsSeq;
-    const live = () => labelsEnabled && map === map0 && seq === labelsSeq;
     if (btn) { btn.disabled = true; btn.textContent = 'Downloading…'; }
     const result = await WX.gazetteer.download('places');
-    if (!live()) return;
+    // Panning mid-download bumps labelsSeq; the bytes are spent, so still use them.
+    if (!labelsEnabled || map !== map0) return;
     if (!result.ok) {
       hideIndexBtn();
       status(result.capBlocked
@@ -676,8 +675,7 @@
       if (WX.gazetteer.available() && !result.capBlocked) showIndexBtn();
       return;
     }
-    hideIndexBtn();
-    renderFromIndex();
+    updateLabels();
   }
 
   /* ---------- measure distance / area ----------

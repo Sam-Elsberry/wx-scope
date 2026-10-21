@@ -57,6 +57,39 @@
       if (!control.contains(e.target)) closeLayersMenu(false);
     });
     WX.on('map', state => { if (!state || !state.open) closeLayersMenu(false); });
+    // A control that hides itself (Retry radar) drops focus to <body>; keep it
+    // inside the popover so the keyboard user is not stranded.
+    if (menu.addEventListener) {
+      menu.tabIndex = -1;
+      menu.addEventListener('focusout', e => {
+        if (e.relatedTarget) return;
+        setTimeout(() => {
+          const a = document.activeElement;
+          if (!menu.hidden && (!a || a === document.body) && menu.focus) menu.focus();
+        }, 0);
+      });
+    }
+  }
+
+  // #60: with #map focused the arrows pan instead of stepping radar frames.
+  function mapFocused(e) { return !!(e && e.target && e.target.id === 'map'); }
+  function panMap(k) {
+    const map = WX.mapview && WX.mapview.map;
+    if (!map || !map.panBy) return;
+    const r = map.getContainer().getBoundingClientRect();
+    const dx = r.width / 4, dy = r.height / 4;
+    map.panBy({ ArrowLeft: [-dx, 0], ArrowRight: [dx, 0], ArrowUp: [0, -dy], ArrowDown: [0, dy] }[k]);
+  }
+
+  // Escape for the Layers popover wherever focus is, unless something else
+  // owns this Escape (dialog, pin picking, measure/motion, a text field).
+  function layersMenuOwnsEscape(e) {
+    if (typeof document.querySelector === 'function' && document.querySelector('dialog[open]')) return false;
+    if (WX.location.picking || WX.mapview.measuring || WX.radar.measuring) return false;
+    const t = e && e.target, menu = $('layersMenu');
+    const text = t && (t.tagName === 'TEXTAREA' || t.isContentEditable ||
+      (t.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)?$/.test(t.type || '')));
+    return !(text && !(menu && menu.contains && menu.contains(t)));
   }
 
   /* ---------- transient status ---------- */
@@ -289,6 +322,9 @@
         if (WX.goes) WX.goes.setBand(selected, true);
         else WX.radar.setProduct(selected);
       } },
+    { keys: ['↑', '↓', '←', '→'], label: 'with the map focused: pan the map',
+      test: (k, e) => k.startsWith('Arrow') && mapFocused(e),
+      run: panMap, prevent: true, repeatable: true },
     { keys: ['←', '→'], label: 'step history frame', test: k => k === 'ArrowLeft' || k === 'ArrowRight',
       run: k => WX.radar.stepFrame(k === 'ArrowLeft' ? -1 : 1), prevent: true, repeatable: true },
     { keys: ['Space'], label: 'play / pause the loop', test: k => k === ' ',
@@ -329,7 +365,8 @@
       prevent: () => WX.radar.open || !!(WX.goes && WX.goes.open) },
     { keys: ['Esc'], label: 'close this, or cancel picking / measuring', phase: 'escape',
       test: k => k === 'Escape', prevent: true,
-      run: () => {
+      run: (k, e) => {
+        if (layersMenuOwnsEscape(e) && closeLayersMenu(true)) return;
         // Native dialogs own their innermost interaction; preventDefault is
         // essential so this same Escape cannot also dismiss the dialog beneath.
         if (closeSummary()) return;

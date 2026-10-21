@@ -300,6 +300,12 @@
       this._gl.jumpTo({ center: [c.lng, c.lat], zoom: z - ZOOM_OFFSET });
       return this;
     },
+    // Keyboard pan (#60): a normal camera move, so movestart/moveend fire and
+    // the view-spend gates see it exactly as they see a mouse drag.
+    panBy(offset) {
+      this._gl.panBy([Number(offset[0]) || 0, Number(offset[1]) || 0], { duration: 150 });
+      return this;
+    },
     setZoom(zoom) {
       this._gl.jumpTo({ zoom: this._clampZoom(Math.round(Number(zoom))) - ZOOM_OFFSET });
       return this;

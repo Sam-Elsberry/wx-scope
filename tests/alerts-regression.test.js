@@ -745,6 +745,20 @@ function harness(options = {}) {
   assert.match(aged.elements.get('urgentBanner').className, /unverified/);
   assert.match(aged.elements.get('alertsMeta').innerHTML, /last confirmed 420m/);
 
+  // Tornado Watch and Flash Flood Emergency are both 'Severe': the emergency
+  // must win the banner and the list even when the watch arrives first.
+  const rankNow = Date.now() + 60 * 1000;
+  const tornWatch = feature('watch', 'Tornado Watch', rankNow + 3600e3);
+  const emergency = feature('ffe', 'Flash Flood Warning', rankNow + 3600e3);
+  emergency.properties.parameters = { flashFloodDamageThreat: ['CATASTROPHIC'] };
+  const ranked = harness({ now: rankNow - 60 * 1000, trackedFetch: async () =>
+    response({ updated: new Date(rankNow - 60 * 1000).toISOString(), features: [tornWatch, emergency] }) });
+  ranked.init();
+  await ranked.WX.alerts.load();
+  assert.strictEqual(ranked.WX.alerts.activeFeatures[0].id, 'ffe', 'a watch outranked a flash flood emergency');
+  assert.match(ranked.elements.get('urgentBanner').innerHTML, /FLASH FLOOD EMERGENCY/);
+  assert.match(ranked.elements.get('urgentBanner').innerHTML, /FLASH FLOOD WARNING/);
+
   // A quota failure can leave an older, still-valid record on disk after a
   // newer response has been rendered and retained in memory. A later network
   // failure must keep the newer answer instead of rolling every surface back

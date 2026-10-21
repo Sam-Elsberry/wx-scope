@@ -25,7 +25,7 @@
   <div class="spacer"></div>
 
   <div class="readout" id="frameReadout" hidden>
-    <span class="readout-k" id="frameReadoutKey">generation</span>
+    <span class="readout-k" id="frameReadoutKey">image age</span>
     <span class="age" id="frameAge"></span>
   </div>
   <button class="btn xs metered-btn" id="meteredBtn" aria-pressed="false">Unmetered</button>
@@ -178,7 +178,7 @@
           <span class="sun-cell"><span class="sun-k">set</span><b id="sunSet">&mdash;</b></span>
           <span class="sun-state" id="sunState"></span>
         </div>
-        <p class="note"><span id="condCost">&mdash;</span> per refresh <button type="button" class="info" data-tip="Reads the nearest NWS observation station." aria-label="Reads the nearest NWS observation station.">i</button></p><div id="condBody"><p class="hint">Not checked yet.</p></div>
+        <p class="note action-cost"><span id="condCost">&mdash;</span> per refresh <button type="button" class="info" data-tip="Reads the nearest NWS observation station." aria-label="Reads the nearest NWS observation station.">i</button></p><div id="condBody"><p class="hint">Not checked yet.</p></div>
         <div class="note" id="condStatus"></div>
         <p class="sr-only" id="condAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="row">
@@ -572,7 +572,7 @@
            aria-valuetext="No imagery history frame" disabled>
     <div class="tl-ticks" id="histTicks" aria-hidden="true"></div>
   </div>
-  <span class="tl-time" id="histTime">&mdash;</span><span id="historyState"></span><button class="btn xs" id="latestFrameBtn" disabled>Latest available</button>
+  <span class="tl-time" id="histTime">&mdash;</span><span id="historyState"></span><button class="btn xs" id="latestFrameBtn" disabled>Jump to latest</button>
   <details class="timeline-tools"><summary>Playback and motion</summary><div>              <div class="row">
                 <label class="row-k wide" for="loopLenSelect">loop</label>
                 <select id="loopLenSelect" class="wx-select grow" title="How many recent frames the loop plays">

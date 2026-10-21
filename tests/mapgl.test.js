@@ -155,6 +155,7 @@ class FakeMap {
     }
   }
   easeTo(opts) { this.jumpTo(opts); }
+  panBy(offset, opts) { this._lastPanBy = [offset, opts]; }
   getZoom() { return this._zoom; }
   getCenter() { return this._center; }
   getBounds() { return this._bounds; }
@@ -276,6 +277,8 @@ async function main() {
   eq(glOpts.minZoom, 1, 'minZoom was not offset one level below the Leaflet minZoom');
   eq(glOpts.maxZoom, 14, 'maxZoom was not offset one level below the Leaflet maxZoom');
   eq(glOpts.keyboard, false, 'keyboard navigation was not disabled');
+  map.panBy([10, -5]);
+  deepEq(mapInstances[0]._lastPanBy[0], [10, -5], 'panBy did not reach the MapLibre camera');
   eq(glOpts.scrollZoom, false, 'the built-in continuous scroll zoom was not disabled');
   eq(glOpts.dragRotate, false, 'drag-rotate was not disabled');
   eq(glOpts.transformRequest, transformRequest, 'transformRequest was not passed through to MapLibre');
