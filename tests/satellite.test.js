@@ -354,6 +354,11 @@ const T = radarWX.test;
   assert.strictEqual(T.satelliteDefaultGoes(-97.5), 'east', 'Oklahoma still looks east');
   assert.strictEqual(T.satelliteDefaultGoes(-122.3), 'west', 'Seattle looks west');
   assert.strictEqual(T.satelliteDefaultGoes(-160), 'west', 'Hawaii looks west');
+  assert.strictEqual(radarWX.goesSource.defaultSatellite(144.8), 'west', 'Guam looks west');
+  assert.strictEqual(T.satelliteDefaultGoes(179), 'west', 'western Aleutians look west');
+  assert.strictEqual(T.satelliteDefaultGoes(-179), 'west', 'both sides of the date line agree');
+  assert.strictEqual(T.satelliteDefaultGoes(-104), 'east', 'the existing cutoff stays east');
+  assert.strictEqual(T.satelliteDefaultGoes(1), 'east', 'Greenwich is not the date line');
   // An unknown longitude must resolve to something rather than throwing while
   // building a caption; east is the larger CONUS footprint.
   assert.strictEqual(T.satelliteDefaultGoes(NaN), 'east');

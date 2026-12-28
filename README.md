@@ -356,9 +356,10 @@ history timeline, so stepping it cannot silently change a second observation
 clock.
 
 GOES-East or GOES-West is proposed from your longitude and can be overridden.
-Anywhere west of about 105°W, GOES-West sees the ground more squarely, and the
-difference is not subtle: it is the difference between upright cloud tops and
-ones smeared over sideways by the viewing angle.
+Automatic proposes GOES-West west of 104°W and across the date line, including
+Guam and the western Aleutians. Image availability still depends on the provider.
+For alerts split at the date line, **Show area** fits the nearby parts together
+instead of zooming out across the world.
 
 GOES is an independent, off-by-default underlay beneath radar and above the
 street map. Its band, satellite, opacity, observation time, age, refresh action,

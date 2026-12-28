@@ -7,6 +7,7 @@ tightly around the invariants above.
 
 | Symptom | Cause |
 | --- | --- |
+| Automatic picked GOES-East for Guam and Show area zoomed out for alerts split at the date line (#104) | The satellite cutoff stopped at 180° and the map measured only the unshifted longitude span. Keep GOES-West across the date line and compare both spans before fitting an alert. See `tests/satellite.test.js` and `tests/mapgl.test.js`. |
 | Velocity showed clear skies over storms | 4-letter site id; IEM returns a transparent tile for unknown sites |
 | Velocity would have shown 2022 weather as live | `N0U` frozen but still served |
 | Radar invisible until the user touched the timeline | `showFrame` guarded on `open`, which is still false during the first load |

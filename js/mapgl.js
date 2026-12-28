@@ -871,6 +871,8 @@
   /* ---------- GeoJSON bounds (the only GeoJSON use: framing an alert) ---------- */
   function geoJSONBounds(geom) {
     let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+    // Also measure in [0, 360] so a polygon split at ±180 stays together.
+    let wrappedWest = Infinity, wrappedEast = -Infinity;
     const walk = value => {
       if (!Array.isArray(value)) return;
       if (typeof value[0] === 'number' && typeof value[1] === 'number') {
@@ -878,6 +880,9 @@
         if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
         s = Math.min(s, lat); n = Math.max(n, lat);
         w = Math.min(w, lng); e = Math.max(e, lng);
+        const wrapped = lng < 0 ? lng + 360 : lng;
+        wrappedWest = Math.min(wrappedWest, wrapped);
+        wrappedEast = Math.max(wrappedEast, wrapped);
         return;
       }
       for (const item of value) walk(item);
@@ -890,6 +895,9 @@
       else walk(g.coordinates);
     };
     visit(geom);
+    if (e - w > 180 && wrappedEast - wrappedWest < e - w) {
+      return new LatLngBounds(s, wrappedWest, n, wrappedEast);
+    }
     return new LatLngBounds(s, w, n, e);
   }
 

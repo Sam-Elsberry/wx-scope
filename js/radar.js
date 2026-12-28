@@ -389,7 +389,10 @@
 
   /* ---------- which satellite ---------- */
   function defaultGoes(lon) {
-    return Number.isFinite(lon) && lon < GOES_WEST_LON ? 'west' : 'east';
+    // The western half of the globe from 104°W continues past the date line
+    // to 76°E. Guam and the western Aleutians have positive longitudes.
+    if (!Number.isFinite(lon)) return 'east';
+    return lon < GOES_WEST_LON || lon > GOES_WEST_LON + 180 ? 'west' : 'east';
   }
   function goesSat() { return goesOverride || defaultGoes(WX.state.lon); }
   function satLayerId() { return P().layers[goesSat()]; }
