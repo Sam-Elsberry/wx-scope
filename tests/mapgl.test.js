@@ -407,11 +407,14 @@ let map2, gl2, tilesLayerId, satLayerId;
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
     });
     createImageBitmapImpl = () => Promise.reject(new Error('corrupt image'));
+    const before = wxCalls.record.length;
     let threw = null, result = null;
     try { result = await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/1/2' }, new AbortController()); }
     catch (e) { threw = e; }
     ok(!threw && result && result.data, 'an undecodable tile was handed to MapLibre as an error, not a transparent tile');
     deepEq(events, ['tileerror'], 'an undecodable tile fired tileload, or did not fire tileerror');
+    eq(wxCalls.record.length, before + 1, 'an undecodable tile was not charged exactly once');
+    eq(wxCalls.record[before].bytes, 99, 'an undecodable tile was not charged its Content-Length');
   }
 
   // 4c. A cycle whose only tiles were aborted has no outcome, so it must not
@@ -446,6 +449,92 @@ let map2, gl2, tilesLayerId, satLayerId;
     await protocolFn({ url: 'wxtile://' + tilesLayerId + '/8/3/3' }, new AbortController());
     const rec = wxCalls.record[before];
     ok(rec && rec.bytes === 0, 'a tile the browser served from cache was charged its Content-Length');
+    await tick();
+  }
+
+  // 4e. A body cut off after the headers arrived is still paid for (#56).
+  // A layer of its own, so its events and its freeze touch nothing later.
+  {
+    await tick();
+    const cut = L.tileLayer('https://example.test/cut/{z}/{x}/{y}.png');
+    cut.addTo(map2);
+    const id = gl2._layerOrder.find(k => gl2.getSource(k) && k !== tilesLayerId && k !== satLayerId);
+    const events = [];
+    cut.on('tileload', () => events.push('tileload'));
+    cut.on('tileerror', () => events.push('tileerror'));
+    const abortErr = () => new DOMException('Aborted', 'AbortError');
+    // Headers arrive at once; the body stays pending until aborted or failed.
+    let failBody = null;
+    const headersThenPending = length => (url, init) => Promise.resolve({
+      ok: true, status: 200,
+      headers: { get: name => name === 'content-length' ? length : null },
+      arrayBuffer: () => new Promise((resolve, reject) => {
+        failBody = reject;
+        init.signal.addEventListener('abort', () => reject(abortErr()));
+      })
+    });
+    const start = (y, ac) => protocolFn({ url: 'wxtile://' + id + '/8/4/' + y }, ac)
+      .then(value => ({ value }), error => ({ error }));
+    const charges = from => wxCalls.record.slice(from);
+
+    // MapLibre aborts while the body is in flight.
+    for (const [y, length, bytes] of [[1, '50000', 50000], [2, null, 0]]) {
+      fetchImpl = headersThenPending(length);
+      const ac = new AbortController();
+      const before = wxCalls.record.length;
+      const pending = start(y, ac);
+      await tick();
+      ac.abort();
+      const out = await pending;
+      eq(out.error && out.error.name, 'AbortError', 'a tile aborted mid-body did not reject as an abort');
+      eq(charges(before).length, 1, 'a tile aborted mid-body was not charged exactly once');
+      eq(charges(before)[0].bytes, bytes, 'a tile aborted mid-body was charged the wrong size');
+    }
+    deepEq(events, [], 'a tile aborted mid-body fired tileload or tileerror');
+
+    // The network drops the body.
+    {
+      fetchImpl = headersThenPending('700');
+      const before = wxCalls.record.length;
+      const pending = start(3, new AbortController());
+      await tick();
+      failBody(new TypeError('network error'));
+      const out = await pending;
+      ok(out.value && out.value.data, 'a dropped body did not resolve with a transparent tile');
+      deepEq(events, ['tileerror'], 'a dropped body did not fire exactly tileerror');
+      eq(charges(before).length, 1, 'a dropped body was not charged exactly once');
+      eq(charges(before)[0].bytes, 700, 'a dropped body was not charged its Content-Length');
+      events.length = 0;
+    }
+
+    // Aborted before any headers: nothing to charge.
+    {
+      fetchImpl = (url, init) => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(abortErr()));
+      });
+      const ac = new AbortController();
+      const before = wxCalls.record.length;
+      const pending = start(4, ac);
+      await tick();
+      ac.abort();
+      await pending;
+      eq(charges(before).length, 0, 'a tile aborted before headers was charged');
+    }
+
+    // freezeTiles() cuts off a body in flight.
+    {
+      fetchImpl = headersThenPending('900');
+      const before = wxCalls.record.length;
+      const pending = start(5, new AbortController());
+      await tick();
+      cut.freezeTiles();
+      const out = await pending;
+      ok(out.value && out.value.data, 'a body cut off by freezeTiles() was not handed back transparent');
+      deepEq(events, [], 'a body cut off by freezeTiles() fired tileload or tileerror');
+      eq(charges(before).length, 1, 'a body cut off by freezeTiles() was not charged exactly once');
+      eq(charges(before)[0].bytes, 900, 'a body cut off by freezeTiles() was not charged its Content-Length');
+    }
+    map2.removeLayer(cut);
     await tick();
   }
 

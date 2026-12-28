@@ -38,6 +38,9 @@
   let seenIds = new Set(readStoredSeenIds());
   let seenLocation = readSeenLocation();
   let everChecked = false;
+  // True only once a network check has succeeded for the current place in this
+  // page session. `everChecked` above only means a seen-id baseline exists.
+  let checkedHere = false;
   let newIds = new Set();
   // Track feature objects, not ids: GeoJSON ids are optional and malformed or
   // duplicated ids must not stop a later alert's expiry from updating the map.
@@ -230,6 +233,7 @@
       cache(list, point, alertClock, checkedAt);
       renderMeta();
       everChecked = true;
+      checkedHere = true;
       if ($('alertRequestStatus')) $('alertRequestStatus').textContent = '';
       WX.emit('alerts:checked', list);
       return true;
@@ -1168,7 +1172,7 @@
     get features() { return features; },
     get activeFeatures() { return activeFeatures(); },
     expiryOf: expiryOf,
-    get everChecked() { return everChecked; },
+    get everChecked() { return checkedHere; },
     stopPolling(options) {
       poller.stop();
       if (!(options && options.preserveIntent)) $('autoToggle').checked = false;
@@ -1275,6 +1279,7 @@
         // Seen ids only apply when their persisted coordinates match this
         // place. Otherwise its first result is a silent baseline.
         everChecked = false;
+        checkedHere = false;
         restoreSeenBaseline();
         meta = { kind: 'unchecked', ts: null, dataTs: null };
         // A superseded check can no longer clear its own "Checking…" or

@@ -173,6 +173,20 @@ async function run() {
       } finally { await h.context.close(); }
     });
 
+    await step('M02b unmetered reopen checks alerts again on a place checked before', async () => {
+      // The seen-id baseline stored by the first visit is not a check: reading
+      // it as one left a returning user with no alert request at all.
+      const h = await fixture(browser, { storage: { metered: false, location } });
+      const alertRequests = () => h.state.requests.filter(r => r.url.includes('api.weather.gov/alerts')).length;
+      try {
+        await h.page.waitForFunction(() => localStorage.getItem('wxscope.seenAlertLocation') && WX.alerts.everChecked);
+        assert.strictEqual(alertRequests(), 1);
+        await h.page.reload();
+        await h.page.waitForFunction(() => /Last checked/.test(document.getElementById('alertsMeta').textContent), null, { timeout: 10000 });
+        assert.strictEqual(alertRequests(), 2, 'a stored baseline suppressed the alert check');
+      } finally { await h.context.close(); }
+    });
+
     await step('M03 info markers show their help and the cost table fits the sidebar', async () => {
       const h = await fixture(browser, { storage: { location }, viewport: { width: 1440, height: 900 } });
       try {

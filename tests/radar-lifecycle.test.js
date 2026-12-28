@@ -1150,6 +1150,59 @@ async function openSatellite(h, epoch, product) {
     assert.strictEqual(h.fetchUrls.length, fetches, 'the age ticker spent data');
   }
 
+  /* Storm motion counts down from now, not from the second frame's timestamp.
+     Due east at constant latitude, the user is nine click-spacings past the
+     second point, so 600 s between frames means 90 min of travel. Every case
+     sits on a whole minute, far from a rounding edge. */
+  for (const c of [
+    { name: 'arrival already passed', age: 6600, lat: 35,
+      want: /On this track it would already have reached you around (\S+) \(~20 min ago\)\./ },
+    { name: 'recent frame', age: 360, lat: 35,
+      want: /Reaches you around (\S+) \(in ~84 min\) if it holds/ },
+    { name: 'arriving now', age: 5400, lat: 35,
+      want: /Reaches you about now \((\S+)\) if it holds/ },
+    { name: 'side pass ahead', age: 360, lat: 35.3,
+      want: /Closest approach around (\S+) \(in ~84 min\), passing about 33 km to the side\./ },
+    { name: 'side pass gone by', age: 6600, lat: 35.3,
+      want: /Closest approach would already have been around (\S+) \(~20 min ago\), about 33 km to the side\./ }
+  ]) {
+    const h = harness();
+    const rad = Math.PI / 180;
+    h.WX.geo = {
+      offsetKm(lat1, lon1, lat2, lon2) {
+        return { x: 6371 * (lon2 - lon1) * rad * Math.cos((lat1 + lat2) / 2 * rad),
+          y: 6371 * (lat2 - lat1) * rad };
+      },
+      bearingOf() { return 'E'; },
+      movedBy() { return {}; }
+    };
+    h.WX.mapview.markMotionStart = () => {};
+    h.WX.mapview.drawMotion = () => {};
+    h.WX.fmtDistKm = km => Math.round(km) + ' km';
+    h.WX.fmtSpeed = kmh => Math.round(kmh) + ' km/h';
+    const at = Math.floor(Date.now() / 1000);
+    const times = [at - c.age - 600, at - c.age];
+    await openComposite(h, times);
+
+    h.elements.get('motionBtn').onclick();
+    // A frame switch finishes asynchronously once its tiles have loaded.
+    const show = async dir => {
+      h.WX.radar.stepFrame(dir);
+      for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+      h.settle(h.tileLayers[h.tileLayers.length - 1], 2, 0);
+      for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+    };
+    await show(-1);
+    h.WX.emit('map:click', { latlng: { lat: c.lat, lng: -98 } });
+    await show(1);
+    h.WX.emit('map:click', { latlng: { lat: c.lat, lng: -97.9 } });
+
+    const text = h.elements.get('motionOut').textContent;
+    const found = c.want.exec(text);
+    assert.ok(found, c.name + ': ' + text);
+    assert.ok(Math.abs(Number(found[1]) - (times[1] + 5400)) < 30, c.name + ' clock time: ' + text);
+  }
+
   console.log('PASS radar CORS clock safety, tile outcomes, location/site ownership, ' +
     'view-change retention, satellite picker ownership, age classification, and poll teardown repaints');
 })().catch(error => {

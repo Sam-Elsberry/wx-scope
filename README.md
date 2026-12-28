@@ -459,8 +459,8 @@ costs nothing: no network.
 
 `M`, then click a cell, step a frame or two, and click the same cell again. The
 app measures the two points against the two composite-generation timestamps and reports approximate speed,
-heading, and how long until it reaches you — with the track and the projection
-drawn on the map. It costs nothing: both frames are already loaded and already
+heading, and when it reaches you, as a clock time and as minutes from now (not
+from the frame you clicked) — with the track and the projection drawn on the map. It costs nothing: both frames are already loaded and already
 paid for.
 
 It refuses rather than guesses. Two clicks on the same frame, or within 1.5 km of

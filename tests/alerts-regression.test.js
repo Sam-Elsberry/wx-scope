@@ -865,6 +865,51 @@ function harness(options = {}) {
   assert.match(newLocation.elements.get('alertsList').innerHTML, /Location set; check alerts/);
   assert.doesNotMatch(newLocation.elements.get('alertsList').innerHTML, /Set a location/);
 
+  // The public everChecked means "NWS was really asked about this place in this
+  // session". A persisted baseline or a disk cache is not a check: the boot
+  // auto-load and the "not checked" card both read this flag.
+  const baseline = { seenAlertIds: ['warning-1'], seenAlertLocation: { lat: 40, lon: -75 } };
+  const seededOnly = harness({ now: serverNow, storage: Object.assign({}, baseline) });
+  seededOnly.init();
+  assert.strictEqual(seededOnly.WX.alerts.everChecked, false,
+    'a persisted seen baseline was reported as a check');
+
+  const seededCache = harness({ now: serverNow, storage: Object.assign(
+    { alertCache: cacheRecord(serverNow, '40.0000,-75.0000', [warning]) }, baseline) });
+  seededCache.init();
+  assert.strictEqual(seededCache.WX.alerts.features.length, 1);
+  assert.strictEqual(seededCache.WX.alerts.everChecked, false,
+    'a restored cache was reported as a check');
+
+  let checkFails = false;
+  const checking = harness({ now: serverNow, trackedFetch: async () => {
+    if (checkFails) throw new Error('network down');
+    return response({ features: [warning] });
+  } });
+  checking.init();
+  await checking.WX.alerts.load();
+  assert.strictEqual(checking.WX.alerts.everChecked, true, 'a successful check was not recorded');
+  checkFails = true;
+  await checking.WX.alerts.load();
+  assert.strictEqual(checking.WX.alerts.everChecked, true,
+    'a later failed check erased the earlier successful one');
+
+  // Leaving and returning: the baseline persists, the check does not.
+  checking.WX.state.lat = 41;
+  checking.emit('location');
+  assert.strictEqual(checking.WX.alerts.everChecked, false, 'a new place inherited the old check');
+  checking.WX.state.lat = 40;
+  checking.emit('location');
+  assert.strictEqual(checking.storage.get('seenAlertLocation').lat, 40);
+  assert.strictEqual(checking.WX.alerts.everChecked, false,
+    'returning to a place with a persisted baseline was reported as checked');
+
+  const neverChecked = harness({ trackedFetch: async () => { throw new Error('network down'); } });
+  neverChecked.init();
+  await neverChecked.WX.alerts.load();
+  assert.strictEqual(neverChecked.WX.alerts.everChecked, false,
+    'a failed first check was recorded as a check');
+
   const markup = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.match(markup, /id="alertsList"><p class="hint">Alerts have not been checked yet\.<\/p>/,
     'initial alert markup claims no location before restoration runs');
