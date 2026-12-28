@@ -751,6 +751,24 @@ let map2, gl2, tilesLayerId, satLayerId;
   eq(bounds.getEast(), -104, 'MultiPolygon bounds east was wrong');
   ok(bounds.isValid(), 'a real MultiPolygon\'s bounds were reported invalid');
 
+  // An alert split at the date line should fit a few degrees, not the whole world.
+  const islands = L.geoJSON({
+    type: 'MultiPolygon',
+    coordinates: [
+      [[[178, 51], [180, 51], [180, 53], [178, 51]]],
+      [[[-180, 51], [-179, 52], [-180, 53], [-180, 51]]]
+    ]
+  }).getBounds();
+  ok(islands.isValid(), 'date-line bounds must be ordered for fitBounds');
+  eq(islands.getWest(), 178, 'lost the western edge of a split alert');
+  eq(islands.getEast(), 181, 'the eastern edge should be just past 180');
+  eq(islands.getSouth(), 51, 'wrapping changed the southern edge');
+  eq(islands.getNorth(), 53, 'wrapping changed the northern edge');
+
+  const greenwich = L.geoJSON({ type: 'MultiPoint', coordinates: [[-1, 50], [1, 51]] }).getBounds();
+  eq(greenwich.getWest(), -1, 'wrapped an ordinary western longitude');
+  eq(greenwich.getEast(), 1, 'expanded a small span across Greenwich');
+
   const empty = L.geoJSON({ type: 'Polygon', coordinates: [] }).getBounds();
   ok(!empty.isValid(), 'an empty geometry was reported as valid bounds');
 }
