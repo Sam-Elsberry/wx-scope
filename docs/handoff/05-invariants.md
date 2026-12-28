@@ -287,12 +287,17 @@ same-URL transfers have dedicated regressions. API fetch/resource-timing
 correlation still uses a short wrapper claim because the browser exposes no
 request id there.
 
-Two consequences worth keeping:
+Three consequences worth keeping:
 
 - **Same-origin does not mean shell.** A configured geocoder proxy lives at a
   same-origin path and is API traffic. `WX.registerApiPath()` records it, so
   `sourceFor()` attributes it to Nominatim and the observer recognises the
   fetch wrapper's claim instead of charging it again as shell.
+- **Response headers mean the tile is charged, whole or not.** A radar or GOES
+  tile aborted or dropped after its headers arrived has crossed the wire at
+  least in part, and nothing else meters it. `_loadTile()` in `mapgl.js` charges
+  its Content-Length, or the estimate without one. Only an abort before headers
+  is free.
 - **The measurement probe costs something, so it is counted.** `measureTile()`
   makes a second request the image request may not share a cache entry with —
   which is the whole reason the feature is opt-in. Every probe that receives a

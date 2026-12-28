@@ -552,9 +552,10 @@
         WX.recordTileTraffic(url, cacheHit ? 0 : (Number.isFinite(len) && len > 0 ? len : 0), NaN,
           occurrence, true, cacheHit === true ? true : undefined);
       };
+      let res = null;
+      let len = NaN;
       try {
-        const res = await fetch(url, { signal: own ? own.signal : signal, credentials: 'omit' });
-        let len = NaN;
+        res = await fetch(url, { signal: own ? own.signal : signal, credentials: 'omit' });
         try { len = parseInt(res.headers.get('content-length'), 10); } catch (e) { len = NaN; }
         // An error page still crossed the wire.
         if (!res.ok) { charge(len, false); throw new Error('HTTP ' + res.status); }
@@ -570,6 +571,9 @@
         this.fire('tileload', { url: url });
         return { data: data };
       } catch (e) {
+        // Once headers arrived the body is (at least partly) paid for, however
+        // it was cut off: overcount a partial body rather than undercount.
+        if (res) charge(len, false);
         if (signal && signal.aborted) throw e;
         // Cut off by freezeTiles(): not a failed tile, and not this scan's.
         if (discarded()) return { data: await transparentTile() };

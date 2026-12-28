@@ -2275,10 +2275,26 @@
     if (along <= 0) {
       verdict = 'Moving away from you.';
     } else {
-      const mins = Math.round(along / speedKmh * 60);
-      verdict = across > MOTION_MISS_KM
-        ? 'Closest approach in ~' + mins + ' min, passing about ' + distText(across) + ' to the side.'
-        : 'Reaches you in ~' + mins + ' min if it holds this track and speed.';
+      // The cell was at b when that frame was made, not now, so the frame's age
+      // comes off the countdown. A frame stamped ahead of this clock is age zero.
+      const arrival = b.time + along / speedKmh * 3600;       // epoch seconds
+      const mins = Math.round((arrival - Math.max(radarNowS(), b.time)) / 60);
+      const time = WX.timeOf(arrival);
+      const ago = ' (~' + -mins + ' min ago)';
+      if (across > MOTION_MISS_KM) {
+        const side = distText(across) + ' to the side.';
+        verdict = mins >= 1
+          ? 'Closest approach around ' + time + ' (in ~' + mins + ' min), passing about ' + side
+          : mins <= -1
+            ? 'Closest approach would already have been around ' + time + ago + ', about ' + side
+            : 'Closest approach about now (' + time + '), passing about ' + side;
+      } else {
+        verdict = mins >= 1
+          ? 'Reaches you around ' + time + ' (in ~' + mins + ' min) if it holds this track and speed.'
+          : mins <= -1
+            ? 'On this track it would already have reached you around ' + time + ago + '.'
+            : 'Reaches you about now (' + time + ') if it holds this track and speed.';
+      }
     }
 
     return {
