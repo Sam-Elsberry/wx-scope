@@ -52,6 +52,7 @@ tightly around the invariants above.
 | A new worker could not use a complete older shell it had deliberately retained | `readyCache()` only ever looked at the current version's caches |
 | A repeatedly 404ing station bought a points/stations remap on every retry | A fresh mapping that still 404s was treated as obsolete rather than terminal |
 | A future-dated grid-point cache stayed valid indefinitely | Its age was negative, and only an upper bound was checked |
+| A Tornado Emergency upgrade was silent to screen readers (#94) | Both live regions omitted the emergency tag, so the same event and severity produced unchanged text. |
 | Screen readers re-announced the same tornado warning twice a minute | The alert list and banner were live regions whose countdowns tick every sweep |
 | The opt-in tile probe's second request never reached the meter | `measureTile` fetched outside `countBody` and its timing entry was deduplicated away |
 | A same-origin geocoder proxy was charged twice and billed to the shell | `sourceFor` returned shell for every same-origin URL before testing endpoints |

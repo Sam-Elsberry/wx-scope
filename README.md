@@ -655,8 +655,9 @@ they clear together rather than letting one of them keep speaking.
 Screen readers get their own announcement of that, separate from what is on
 screen. The visible countdowns tick every 30 seconds; announcing on every tick
 meant a tornado warning interrupting twice a minute for hours, so announcements
-fire only when the alerts themselves, their severity, or their confirmation
-state actually change.
+fire only when the alerts themselves, their severity, their emergency tags or
+their confirmation state change. If a Tornado Warning becomes a Tornado
+Emergency, both the list and the urgent announcement include the new tag.
 
 The same discipline applies to the buttons that spend money. Checking the
 watchlist, loading the forecast and loading the hourly strip each say that they

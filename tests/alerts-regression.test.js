@@ -757,6 +757,10 @@ function harness(options = {}) {
   await ranked.WX.alerts.load();
   assert.strictEqual(ranked.WX.alerts.activeFeatures[0].id, 'ffe', 'a watch outranked a flash flood emergency');
   assert.match(ranked.elements.get('urgentBanner').innerHTML, /FLASH FLOOD EMERGENCY/);
+  assert.strictEqual(ranked.elements.get('alertsAnnounce').textContent,
+    '2 active alerts: Flash Flood Warning (FLASH FLOOD EMERGENCY), Severe; Tornado Watch, Severe');
+  assert.strictEqual(ranked.elements.get('urgentAnnounce').textContent,
+    'Flash Flood Warning (FLASH FLOOD EMERGENCY) in effect, and 1 more.');
   assert.match(ranked.elements.get('urgentBanner').innerHTML, /FLASH FLOOD WARNING/);
 
   // A quota failure can leave an older, still-valid record on disk after a
@@ -807,9 +811,10 @@ function harness(options = {}) {
 
   /* ---------- C13: announcements track meaning, not the clock ---------- */
 
+  let currentWarning = warning;
   const announcing = harness({
     now: serverNow,
-    trackedFetch: async () => response({ updated: new Date(serverNow).toISOString(), features: [warning] })
+    trackedFetch: async () => response({ updated: new Date(serverNow).toISOString(), features: [currentWarning] })
   });
   announcing.init();
   await announcing.WX.alerts.load();
@@ -827,6 +832,22 @@ function harness(options = {}) {
   });
   assert.strictEqual(first.list, second.list);
   assert.strictEqual(first.urgent, second.urgent);
+
+  // #94: the same warning can become an emergency without changing event or severity.
+  currentWarning = {
+    ...warning,
+    properties: { ...warning.properties, parameters: { tornadoDamageThreat: ['CATASTROPHIC'] } }
+  };
+  await announcing.WX.alerts.load();
+  const listRegion = announcing.elements.get('alertsAnnounce');
+  const urgentRegion = announcing.elements.get('urgentAnnounce');
+  assert.strictEqual(listRegion.textContent, '1 active alert: Tornado Warning (TORNADO EMERGENCY), Severe');
+  assert.strictEqual(urgentRegion.textContent, 'Tornado Warning (TORNADO EMERGENCY) in effect.');
+
+  currentWarning = warning;
+  await announcing.WX.alerts.load();
+  assert.strictEqual(listRegion.textContent, first.list, 'the removed tag stayed in the list');
+  assert.strictEqual(urgentRegion.textContent, first.urgent, 'the removed tag stayed in the urgent announcement');
 
   // D22: both a restored location (event already fired) and a newly selected
   // one show unchecked-location copy, never an instruction to set a location.

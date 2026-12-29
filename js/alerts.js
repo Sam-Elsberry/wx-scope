@@ -736,8 +736,14 @@
      screen reader re-interrupted with the same tornado warning twice a minute
      for as long as it ran. Announcement is therefore a separate, dedicated
      surface, written only when the *meaning* changes: which alerts are active,
-     how severe they are, and whether they are confirmed. A clock advancing is
-     not news. */
+     their severity and emergency tags, and whether they are confirmed.
+     A clock advancing is not news. */
+  function announcedEvent(f, fallback) {
+    const event = text((f.properties || {}).event) || fallback;
+    const tag = emergencyTag(f);
+    return tag ? event + ' (' + tag + ')' : event;
+  }
+
   function announcementFor(currentMeta) {
     if (!currentMeta || currentMeta.kind === 'unchecked') {
       return {
@@ -763,12 +769,12 @@
       : '';
     const list = (live.length
       ? live.length + ' active alert' + (live.length === 1 ? '' : 's') + ': ' +
-        live.map(f => (text((f.properties || {}).event) || 'Weather alert') + ', ' + sevOf(f)).join('; ')
+        live.map(f => announcedEvent(f, 'Weather alert') + ', ' + sevOf(f)).join('; ')
       : 'No active NWS alerts.') + unconfirmed;
     const top = live[0];
     const sev = top ? sevOf(top) : null;
     const urgent = top && (sev === 'Extreme' || sev === 'Severe')
-      ? (text(top.properties && top.properties.event) || 'Alert') + ' in effect' +
+      ? announcedEvent(top, 'Alert') + ' in effect' +
         (live.length > 1 ? ', and ' + (live.length - 1) + ' more' : '') + '.' + unconfirmed
       : '';
     return { list: list, urgent: urgent };
